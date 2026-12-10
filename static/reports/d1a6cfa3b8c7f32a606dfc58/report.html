@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inspection Report - DL8CAF4567</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/web/pdf_viewer.css">
+<style>
+ html,body{height:100%;margin:0;background:#525659;font-family:Arial,sans-serif}
+ #bar{position:fixed;top:0;left:0;right:0;height:46px;background:#0b1f3a;color:#fff;
+      display:flex;align-items:center;gap:10px;padding:0 16px;z-index:10;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+ #bar b{font-size:14px;letter-spacing:.5px;margin-right:auto}
+ #bar a,#bar button{background:#c9a227;color:#0b1f3a;border:0;border-radius:6px;padding:7px 14px;
+      font-weight:bold;font-size:13px;text-decoration:none;cursor:pointer}
+ #wrap{position:absolute;top:46px;bottom:0;left:0;right:0;overflow:auto}
+ .pdfViewer .page{margin:12px auto;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+ #msg{color:#fff;padding:30px;text-align:center}
+</style></head><body>
+<div id="bar"><b>VEHICLE INSPECTION REPORT &nbsp;|&nbsp; DL8CAF4567</b>
+ <button id="print">Print</button><a href="Inspection_Report_DL8CAF4567.pdf" download>Download PDF</a></div>
+<div id="wrap"><div id="viewer" class="pdfViewer"></div><div id="msg">Loading report...</div></div>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/web/pdf_viewer.js"></script>
+<script>
+ pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+ var bus = new pdfjsViewer.EventBus();
+ // every link inside the report opens in a NEW tab
+ var links = new pdfjsViewer.PDFLinkService({eventBus: bus,
+   externalLinkTarget: pdfjsViewer.LinkTarget.BLANK, externalLinkRel: "noopener noreferrer"});
+ var viewer = new pdfjsViewer.PDFViewer({container: document.getElementById("wrap"),
+   viewer: document.getElementById("viewer"), eventBus: bus, linkService: links});
+ links.setViewer(viewer);
+ bus.on("pagesinit", function(){ viewer.currentScaleValue = "page-width"; document.getElementById("msg").remove(); });
+ window.addEventListener("resize", function(){ viewer.currentScaleValue = "page-width"; });
+ pdfjsLib.getDocument("Inspection_Report_DL8CAF4567.pdf").promise.then(function(doc){ viewer.setDocument(doc); links.setDocument(doc); })
+   .catch(function(){ document.getElementById("msg").innerHTML =
+      'The viewer could not load. <a style="color:#c9a227" href="Inspection_Report_DL8CAF4567.pdf">Open the PDF directly</a>'; });
+ document.getElementById("print").onclick = function(){
+   var f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+   f.src = "Inspection_Report_DL8CAF4567.pdf"; f.onload = function(){ try { f.contentWindow.focus(); f.contentWindow.print(); } catch(e) { window.open("Inspection_Report_DL8CAF4567.pdf"); } };
+   document.body.appendChild(f); };
+</script></body></html>

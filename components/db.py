@@ -1,0 +1,1237 @@
+"""SQLite storage for the Inspection QC Portal.
+
+One file (data/qc.db) is created automatically next to the project. Nothing to
+install and no server to run. Every function here is the only place that talks
+to the database, so moving to MySQL / PostgreSQL later means changing this
+file only.
+
+A "case" is one vehicle request, identified by  "<loan_number>::<reg_no>"
+(the same key app.py uses for the history popup).
+"""
+
+import json
+import sqlite3
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "qc.db"
+
+# Statuses that move a vehicle to another queue in the portal.
+FINAL_STATUSES = ("Hold", "Approved", "Rejected")
+
+_ready = False
+
+
+def _connect():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _ensure_schema():
+    global _ready
+    if _ready:
+        return
+
+    with _connect() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS inspections (
+                case_key   TEXT PRIMARY KEY,
+                reg_no     TEXT,
+                status     TEXT,
+                form_json  TEXT,
+                decided_by TEXT,
+                updated_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS photos (
+                case_key       TEXT,
+                photo_id       TEXT,
+                name           TEXT,
+                tag            TEXT,
+                image_bytes    BLOB,
+                original_bytes BLOB,
+                position       INTEGER,
+                PRIMARY KEY (case_key, photo_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS videos (
+                case_key TEXT,
+                video_id TEXT,
+                name     TEXT,
+                data     BLOB,
+                position INTEGER,
+                PRIMARY KEY (case_key, video_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS documents (
+                case_key    TEXT,
+                document_id TEXT,
+                name        TEXT,
+                doc_type    TEXT,
+                data        BLOB,
+                is_image    INTEGER,
+                position    INTEGER,
+                PRIMARY KEY (case_key, document_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS status_history (
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                case_key  TEXT,
+                status    TEXT,
+                by_user   TEXT,
+                remarks   TEXT,
+                at        TEXT
+            );
+            """
+        )
+
+    _ready = True
+
+
+# ---------------------------------------------------------
+# JSON helpers (form values can contain dates)
+# ---------------------------------------------------------
+
+def _encode(value):
+    if isinstance(value, datetime):
+        return {"__datetime__": value.isoformat()}
+    if isinstance(value, date):
+        return {"__date__": value.isoformat()}
+    raise TypeError(f"Cannot store {type(value)}")
+
+
+def _decode(obj):
+    if "__datetime__" in obj:
+        return datetime.fromisoformat(obj["__datetime__"])
+    if "__date__" in obj:
+        return date.fromisoformat(obj["__date__"])
+    return obj
+
+
+# ---------------------------------------------------------
+# Public API
+# ---------------------------------------------------------
+
+def get_status_overrides():
+    """{case_key: status} for every case that is Hold / Approved / Rejected."""
+    _ensure_schema()
+
+    marks = ",".join("?" * len(FINAL_STATUSES))
+
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT case_key, status FROM inspections WHERE status IN ({marks})",
+            FINAL_STATUSES,
+        ).fetchall()
+
+    return {row["case_key"]: row["status"] for row in rows}
+
+
+def get_decisions(status="Approved"):
+    """{case_key: {'by_user', 'at'}} for every case currently in `status`."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT case_key, decided_by, updated_at FROM inspections "
+            "WHERE status = ?",
+            (status,),
+        ).fetchall()
+
+    return {
+        row["case_key"]: {"by_user": row["decided_by"], "at": row["updated_at"]}
+        for row in rows
+    }
+
+
+def count_media(case_key):
+    """(number of photos, number of videos) saved for a case."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        photos = conn.execute(
+            "SELECT COUNT(*) FROM photos WHERE case_key = ?", (case_key,)
+        ).fetchone()[0]
+        videos = conn.execute(
+            "SELECT COUNT(*) FROM videos WHERE case_key = ?", (case_key,)
+        ).fetchone()[0]
+
+    return photos, videos
+
+
+def get_updated_at(case_key):
+    """Time text of the last save of a case (cheap: no photos are loaded)."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT updated_at FROM inspections WHERE case_key = ?", (case_key,)
+        ).fetchone()
+
+    return row["updated_at"] if row else None
+
+
+def get_status(case_key):
+    _ensure_schema()
+
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT status FROM inspections WHERE case_key = ?", (case_key,)
+        ).fetchone()
+
+    return row["status"] if row else None
+
+
+def load_case(case_key):
+    """Return everything saved for a case, or None if it was never saved."""
+    _ensure_schema()
+
+    with _connect() as conn:
+
+        head = conn.execute(
+            "SELECT * FROM inspections WHERE case_key = ?", (case_key,)
+        ).fetchone()
+
+        if head is None:
+            return None
+
+        photos = conn.execute(
+            "SELECT * FROM photos WHERE case_key = ? ORDER BY position", (case_key,)
+        ).fetchall()
+
+        videos = conn.execute(
+            "SELECT * FROM videos WHERE case_key = ? ORDER BY position", (case_key,)
+        ).fetchall()
+
+        documents = conn.execute(
+            "SELECT * FROM documents WHERE case_key = ? ORDER BY position", (case_key,)
+        ).fetchall()
+
+    return {
+        "status": head["status"],
+        "updated_at": head["updated_at"],
+        "decided_by": head["decided_by"],
+        "form": json.loads(head["form_json"] or "{}", object_hook=_decode),
+        "photos": [
+            {
+                "id": r["photo_id"],
+                "name": r["name"],
+                "tag": r["tag"],
+                "image_bytes": r["image_bytes"],
+                "original_bytes": r["original_bytes"],
+            }
+            for r in photos
+        ],
+        "videos": [
+            {"id": r["video_id"], "name": r["name"], "bytes": r["data"]}
+            for r in videos
+        ],
+        "documents": [
+            {
+                "id": r["document_id"],
+                "name": r["name"],
+                "doc_type": r["doc_type"],
+                "bytes": r["data"],
+                "is_image": bool(r["is_image"]),
+            }
+            for r in documents
+        ],
+    }
+
+
+def _replace_media(conn, case_key, photos, videos, documents):
+    conn.execute("DELETE FROM photos WHERE case_key = ?", (case_key,))
+    conn.execute("DELETE FROM videos WHERE case_key = ?", (case_key,))
+    conn.execute("DELETE FROM documents WHERE case_key = ?", (case_key,))
+
+    conn.executemany(
+        "INSERT INTO photos VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                case_key,
+                p["id"],
+                p["name"],
+                p.get("tag", "Select Part"),
+                p["image_bytes"],
+                p.get("original_bytes", p["image_bytes"]),
+                i,
+            )
+            for i, p in enumerate(photos)
+        ],
+    )
+
+    conn.executemany(
+        "INSERT INTO videos VALUES (?, ?, ?, ?, ?)",
+        [
+            (case_key, v["id"], v["name"], v["bytes"], i)
+            for i, v in enumerate(videos)
+        ],
+    )
+
+    conn.executemany(
+        "INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                case_key,
+                d["id"],
+                d["name"],
+                d.get("doc_type", "Select Type"),
+                d["bytes"],
+                int(bool(d.get("is_image"))),
+                i,
+            )
+            for i, d in enumerate(documents)
+        ],
+    )
+
+
+def save_media(case_key, reg_no, photos, videos, documents):
+    """Save only the photos / videos / documents (used after upload or delete).
+
+    Does not change the QC status or the status history. If the case was
+    never saved before, it is created as an unfinished "Draft".
+    """
+    _ensure_schema()
+
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO inspections "
+            "(case_key, reg_no, status, form_json, decided_by, updated_at) "
+            "VALUES (?, ?, 'Draft', '{}', '', ?)",
+            (case_key, reg_no, datetime.now().strftime("%d-%m-%Y %I:%M %p")),
+        )
+        _replace_media(conn, case_key, photos, videos, documents)
+
+
+def autosave_form(case_key, form):
+    """Keep what has been typed so far, without touching the status or history.
+    Only for a case that already exists in the database."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE inspections SET form_json = ? WHERE case_key = ?",
+            (json.dumps(form, default=_encode), case_key),
+        )
+
+
+def save_case(
+    case_key,
+    reg_no,
+    status,
+    form,
+    photos,
+    videos,
+    documents,
+    by_user="",
+    remarks="",
+    updated_at=None,
+):
+    """Save the whole inspection (form, media, status) and log the status."""
+    _ensure_schema()
+
+    updated_at = updated_at or datetime.now().strftime("%d-%m-%Y %I:%M %p")
+
+    with _connect() as conn:
+
+        conn.execute(
+            """
+            INSERT INTO inspections
+                (case_key, reg_no, status, form_json, decided_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(case_key) DO UPDATE SET
+                reg_no = excluded.reg_no,
+                status = excluded.status,
+                form_json = excluded.form_json,
+                decided_by = excluded.decided_by,
+                updated_at = excluded.updated_at
+            """,
+            (
+                case_key,
+                reg_no,
+                status,
+                json.dumps(form, default=_encode),
+                by_user,
+                updated_at,
+            ),
+        )
+
+        _replace_media(conn, case_key, photos, videos, documents)
+
+        conn.execute(
+            "INSERT INTO status_history (case_key, status, by_user, remarks, at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (case_key, status, by_user, remarks, updated_at),
+        )
+
+
+def get_status_history(case_key):
+    """Newest first: [{'status', 'by_user', 'remarks', 'at'}, ...]"""
+    _ensure_schema()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT status, by_user, remarks, at FROM status_history "
+            "WHERE case_key = ? ORDER BY id DESC",
+            (case_key,),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------
+# Assignments (who is assigned to a case, and who assigned them)
+# ---------------------------------------------------------
+
+def _ensure_assignment_table():
+    _ensure_schema()
+
+    with _connect() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS assignments (
+                id        INTEGER PRIMARY KEY AUTOINCREMENT,
+                case_key  TEXT,
+                assignee  TEXT,
+                by_user   TEXT,
+                by_role   TEXT,
+                kind      TEXT,
+                at        TEXT
+            )
+            """
+        )
+
+
+def assign(case_key, assignee, by_user, by_role, kind):
+    """Record an assignment. assignee = "" means the case becomes unassigned."""
+    _ensure_assignment_table()
+
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO assignments (case_key, assignee, by_user, by_role, kind, at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                case_key,
+                assignee or "",
+                by_user,
+                by_role,
+                kind,
+                datetime.now().strftime("%d-%m-%Y %I:%M %p"),
+            ),
+        )
+
+
+def get_current_assignees():
+    """{case_key: assignee} from the newest assignment of every case.
+
+    An empty string means the newest action was "unassigned".
+    """
+    _ensure_assignment_table()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT case_key, assignee FROM assignments "
+            "WHERE id IN (SELECT MAX(id) FROM assignments GROUP BY case_key)"
+        ).fetchall()
+
+    return {row["case_key"]: row["assignee"] for row in rows}
+
+
+def get_assignments(case_key):
+    """Newest first: [{'at', 'assignee', 'by_user', 'by_role', 'kind'}, ...]"""
+    _ensure_assignment_table()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT at, assignee, by_user, by_role, kind FROM assignments "
+            "WHERE case_key = ? ORDER BY id DESC",
+            (case_key,),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------
+# Users (portal login accounts)
+# ---------------------------------------------------------
+
+def _ensure_users_table():
+    _ensure_schema()
+
+    with _connect() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                username      TEXT PRIMARY KEY,
+                name          TEXT,
+                role          TEXT,
+                password_hash TEXT,
+                active        INTEGER DEFAULT 1,
+                must_change   INTEGER DEFAULT 1,
+                created_at    TEXT
+            )
+            """
+        )
+
+        # profile columns (older databases do not have them yet)
+        existing = [row[1] for row in conn.execute("PRAGMA table_info(users)")]
+        for column in ("city", "employee_id", "designation"):
+            if column not in existing:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT DEFAULT ''")
+
+
+def user_count():
+    _ensure_users_table()
+
+    with _connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+
+def create_user(username, name, role, password_hash, must_change=True,
+                city="", employee_id="", designation=""):
+    """Returns False when the username is already taken."""
+    _ensure_users_table()
+
+    try:
+        with _connect() as conn:
+            conn.execute(
+                "INSERT INTO users (username, name, role, password_hash, active, "
+                "must_change, created_at, city, employee_id, designation) "
+                "VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
+                (
+                    username.lower(), name, role, password_hash, int(must_change),
+                    datetime.now().strftime("%d-%m-%Y %I:%M %p"),
+                    city, employee_id, designation,
+                ),
+            )
+    except sqlite3.IntegrityError:
+        return False
+
+    return True
+
+
+def get_user(username):
+    _ensure_users_table()
+
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (str(username).lower(),)
+        ).fetchone()
+
+    return dict(row) if row else None
+
+
+def list_users():
+    _ensure_users_table()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT username, name, role, active, must_change, created_at, "
+            "city, employee_id, designation "
+            "FROM users ORDER BY role, name"
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def set_password(username, password_hash, must_change):
+    _ensure_users_table()
+
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE users SET password_hash = ?, must_change = ? WHERE username = ?",
+            (password_hash, int(must_change), username.lower()),
+        )
+
+
+def set_active(username, active):
+    _ensure_users_table()
+
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE users SET active = ? WHERE username = ?",
+            (int(active), username.lower()),
+        )
+
+
+def set_role(username, role):
+    _ensure_users_table()
+
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE users SET role = ? WHERE username = ?", (role, username.lower())
+        )
+
+
+def delete_user(username):
+    _ensure_users_table()
+
+    with _connect() as conn:
+        conn.execute("DELETE FROM users WHERE username = ?", (username.lower(),))
+
+
+# =========================================================
+# APP SETTINGS (small key/value store, e.g. the workspace rules)
+# =========================================================
+
+def get_setting(key, default=None):
+    _ensure_schema()
+
+    with _connect() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)"
+        )
+        row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = ?", (key,)
+        ).fetchone()
+
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    _ensure_schema()
+
+    with _connect() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)"
+        )
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+
+# =========================================================
+# TPA SUBMISSIONS (vehicles uploaded by the surveyor agency)
+# =========================================================
+
+def _ensure_tpa_table(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tpa_submissions (
+            case_key      TEXT PRIMARY KEY,
+            reg_no        TEXT,
+            loan_number   TEXT,
+            dealer        TEXT,
+            city          TEXT,
+            ce_name       TEXT,
+            vehicle_type  TEXT,
+            product_type  TEXT,
+            business_type TEXT,
+            odometer      INTEGER,
+            remarks       TEXT,
+            tpa_username  TEXT,
+            tpa_name      TEXT,
+            submitted_at  TEXT
+        )
+        """
+    )
+
+    # tables made by the first version have no ce_name column
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(tpa_submissions)")]
+    if "ce_name" not in columns:
+        conn.execute("ALTER TABLE tpa_submissions ADD COLUMN ce_name TEXT DEFAULT ''")
+
+
+def tpa_next_loan_number():
+    """Reference number for a submission that has none: TPA-20261120-0001."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_tpa_table(conn)
+        count = conn.execute("SELECT COUNT(*) FROM tpa_submissions").fetchone()[0]
+
+    return f"TPA-{datetime.now():%Y%m%d}-{count + 1:04d}"
+
+
+def create_tpa_submission(record, form, photos, videos, documents=()):
+    """Store a TPA upload as a new case waiting for QC (status "Pending").
+
+    Returns False when the case already exists.
+    """
+    _ensure_schema()
+    stamp = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+
+    with _connect() as conn:
+        _ensure_tpa_table(conn)
+
+        if conn.execute(
+            "SELECT 1 FROM tpa_submissions WHERE case_key = ?", (record["case_key"],)
+        ).fetchone() or conn.execute(
+            "SELECT 1 FROM inspections WHERE case_key = ?", (record["case_key"],)
+        ).fetchone():
+            return False
+
+        conn.execute(
+            "INSERT INTO tpa_submissions (case_key, reg_no, loan_number, dealer, city, "
+            "ce_name, vehicle_type, product_type, business_type, odometer, remarks, "
+            "tpa_username, tpa_name, submitted_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                record["case_key"], record["reg_no"], record["loan_number"],
+                record["dealer"], record["city"], record.get("ce_name", ""), record["vehicle_type"],
+                record["product_type"], record["business_type"],
+                int(record.get("odometer") or 0), record["remarks"],
+                record["tpa_username"], record["tpa_name"], datetime.now().isoformat(),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO inspections "
+            "(case_key, reg_no, status, form_json, decided_by, updated_at) "
+            "VALUES (?, ?, 'Pending', ?, ?, ?)",
+            (
+                record["case_key"], record["reg_no"],
+                json.dumps(form, default=_encode), record["tpa_name"], stamp,
+            ),
+        )
+        _replace_media(conn, record["case_key"], photos, videos, list(documents))
+
+    return True
+
+
+def _tpa_rows(rows):
+    out = []
+
+    for row in rows:
+        item = dict(row)
+        item["submitted_at"] = datetime.fromisoformat(item["submitted_at"])
+        out.append(item)
+
+    return out
+
+
+def get_tpa_submission(case_key):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_tpa_table(conn)
+        row = conn.execute(
+            "SELECT * FROM tpa_submissions WHERE case_key = ?", (case_key,)
+        ).fetchone()
+
+    return _tpa_rows([row])[0] if row else None
+
+
+def list_tpa_submissions(tpa_username=None):
+    """Newest first. With a username: only that person's uploads. Adds the
+    current QC status and photo count."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_tpa_table(conn)
+        sql = (
+            "SELECT t.*, COALESCE(i.status, 'Pending') AS qc_status, "
+            "(SELECT COUNT(*) FROM photos p WHERE p.case_key = t.case_key) AS photo_count "
+            "FROM tpa_submissions t LEFT JOIN inspections i ON i.case_key = t.case_key"
+        )
+        args = ()
+
+        if tpa_username:
+            sql += " WHERE t.tpa_username = ?"
+            args = (tpa_username,)
+
+        rows = conn.execute(sql + " ORDER BY t.submitted_at DESC", args).fetchall()
+
+    return _tpa_rows(rows)
+
+
+# =========================================================
+# DELETED VEHICLES
+# =========================================================
+
+def _ensure_deleted_table(conn):
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS deleted_cases "
+        "(case_key TEXT PRIMARY KEY, reg_no TEXT, deleted_by TEXT, deleted_at TEXT)"
+    )
+
+
+def delete_case(case_key, reg_no, deleted_by):
+    """Remove everything saved for a vehicle and hide it from the lists.
+
+    TPA uploads disappear completely. Vehicles that come from sample_data.py
+    stay in that file, so the case is only hidden (it can be restored).
+    """
+    _ensure_schema()
+    _ensure_assignment_table()
+
+    with _connect() as conn:
+        _ensure_tpa_table(conn)
+        _ensure_deleted_table(conn)
+
+        was_tpa = conn.execute(
+            "SELECT 1 FROM tpa_submissions WHERE case_key = ?", (case_key,)
+        ).fetchone()
+
+        _ensure_photo_ai_table(conn)
+        _ensure_form_ai_table(conn)
+
+        for table in (
+            "photo_ai", "form_ai", "photos", "videos", "documents", "status_history",
+            "assignments", "inspections", "tpa_submissions",
+        ):
+            conn.execute(f"DELETE FROM {table} WHERE case_key = ?", (case_key,))
+
+        if was_tpa:
+            return
+
+        conn.execute(
+            "INSERT OR REPLACE INTO deleted_cases VALUES (?, ?, ?, ?)",
+            (case_key, reg_no, deleted_by, datetime.now().strftime("%d-%m-%Y %I:%M %p")),
+        )
+
+
+def get_deleted_cases():
+    """[{case_key, reg_no, deleted_by, deleted_at}], newest first."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_deleted_table(conn)
+        rows = conn.execute("SELECT * FROM deleted_cases ORDER BY rowid DESC").fetchall()
+
+    return [dict(r) for r in rows]
+
+
+def restore_case(case_key):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_deleted_table(conn)
+        conn.execute("DELETE FROM deleted_cases WHERE case_key = ?", (case_key,))
+
+
+def update_profile(username, city, employee_id, designation):
+    _ensure_users_table()
+
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE users SET city = ?, employee_id = ?, designation = ? WHERE username = ?",
+            (city, employee_id, designation, username.lower()),
+        )
+
+
+# =========================================================
+# AI PHOTO CHECK RESULTS
+# =========================================================
+
+def _ensure_photo_ai_table(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS photo_ai (
+            case_key    TEXT,
+            photo_id    TEXT,
+            result_json TEXT,
+            analyzed_at TEXT,
+            PRIMARY KEY (case_key, photo_id)
+        )
+        """
+    )
+
+
+def save_photo_ai(case_key, results):
+    """results: {photo_id: result dict}"""
+    _ensure_schema()
+    stamp = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+
+    with _connect() as conn:
+        _ensure_photo_ai_table(conn)
+        conn.executemany(
+            "INSERT OR REPLACE INTO photo_ai VALUES (?, ?, ?, ?)",
+            [(case_key, pid, json.dumps(res), stamp) for pid, res in results.items()],
+        )
+
+
+def get_photo_ai(case_key):
+    """{photo_id: result dict}"""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_photo_ai_table(conn)
+        rows = conn.execute(
+            "SELECT photo_id, result_json FROM photo_ai WHERE case_key = ?", (case_key,)
+        ).fetchall()
+
+    return {row[0]: json.loads(row[1]) for row in rows}
+
+
+def delete_photo_ai(case_key, photo_ids=None):
+    """Forget AI results (all of the case, or only the given photos)."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_photo_ai_table(conn)
+
+        if photo_ids is None:
+            conn.execute("DELETE FROM photo_ai WHERE case_key = ?", (case_key,))
+        else:
+            conn.executemany(
+                "DELETE FROM photo_ai WHERE case_key = ? AND photo_id = ?",
+                [(case_key, pid) for pid in photo_ids],
+            )
+
+
+# =========================================================
+# AI FORM SUGGESTIONS
+# =========================================================
+
+def _ensure_form_ai_table(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS form_ai (
+            case_key    TEXT,
+            field_key   TEXT,
+            result_json TEXT,
+            PRIMARY KEY (case_key, field_key)
+        )
+        """
+    )
+
+
+def save_form_ai(case_key, suggestions):
+    """suggestions: {field_key: {value, confidence, reason}} (replaces the old set)."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_form_ai_table(conn)
+        conn.execute(
+            "DELETE FROM form_ai WHERE case_key = ? AND field_key NOT LIKE 'remark::%'", (case_key,)
+        )
+        conn.executemany(
+            "INSERT INTO form_ai VALUES (?, ?, ?)",
+            [(case_key, key, json.dumps(item, default=str)) for key, item in suggestions.items()],
+        )
+
+
+def get_form_ai(case_key):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_form_ai_table(conn)
+        rows = conn.execute(
+            "SELECT field_key, result_json FROM form_ai "
+            "WHERE case_key = ? AND field_key NOT LIKE 'remark::%'", (case_key,)
+        ).fetchall()
+
+    return {row[0]: json.loads(row[1]) for row in rows}
+
+
+def save_remarks(case_key, remarks):
+    """remarks: {form key: text the AI wrote}. Kept so an unchanged AI text can be redone."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_form_ai_table(conn)
+        conn.executemany(
+            "INSERT OR REPLACE INTO form_ai VALUES (?, ?, ?)",
+            [(case_key, f"remark::{key}", json.dumps({"text": text})) for key, text in remarks.items()],
+        )
+
+
+def get_remarks(case_key):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_form_ai_table(conn)
+        rows = conn.execute(
+            "SELECT field_key, result_json FROM form_ai "
+            "WHERE case_key = ? AND field_key LIKE 'remark::%'", (case_key,)
+        ).fetchall()
+
+    return {row[0][len("remark::"):]: json.loads(row[1])["text"] for row in rows}
+
+
+# =========================================================
+# AI TRAINING EXAMPLES
+# =========================================================
+
+def _ensure_example_table(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ai_examples (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind        TEXT,     -- "part" (which part / side) or "condition" (panel condition)
+            category    TEXT,
+            field       TEXT,
+            value       TEXT,     -- the correct part name, or the correct condition word
+            note        TEXT,
+            image       BLOB,
+            created_by  TEXT,
+            created_at  TEXT
+        )
+        """
+    )
+
+
+def add_example(kind, category, field, value, note, image_bytes, created_by):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_example_table(conn)
+        conn.execute(
+            "INSERT INTO ai_examples (kind, category, field, value, note, image, created_by, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (kind, category, field, value, note, image_bytes, created_by,
+             datetime.now().strftime("%d-%m-%Y %I:%M %p")),
+        )
+
+
+def list_examples(kind=None, category=None, with_images=False):
+    """Newest first. Images are only loaded when with_images is True."""
+    _ensure_schema()
+    columns = "id, kind, category, field, value, note, created_by, created_at"
+
+    if with_images:
+        columns += ", image"
+
+    sql, args = f"SELECT {columns} FROM ai_examples WHERE 1 = 1", []
+
+    if kind:
+        sql += " AND kind = ?"
+        args.append(kind)
+
+    if category:
+        sql += " AND category = ?"
+        args.append(category)
+
+    with _connect() as conn:
+        _ensure_example_table(conn)
+        rows = conn.execute(sql + " ORDER BY id DESC", args).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def get_example_image(example_id):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_example_table(conn)
+        row = conn.execute("SELECT image FROM ai_examples WHERE id = ?", (example_id,)).fetchone()
+
+    return row[0] if row else None
+
+
+def delete_example(example_id):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_example_table(conn)
+        conn.execute("DELETE FROM ai_examples WHERE id = ?", (example_id,))
+
+
+# =========================================================
+# ACTIVITY (sign-in sessions and when a case was opened) for the Monitoring page
+# =========================================================
+
+STAMP = "%Y-%m-%d %H:%M:%S"
+SESSION_IDLE_MINUTES = 15       # default: no activity for this long = signed out (Workspace Rules can change it)
+
+
+def _ensure_activity_tables(conn):
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sessions (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            username  TEXT,
+            name      TEXT,
+            login_at  TEXT,
+            last_seen TEXT,
+            logout_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS case_opens "
+        "(id INTEGER PRIMARY KEY AUTOINCREMENT, case_key TEXT, name TEXT, at TEXT)"
+    )
+
+
+def touch_session(username, name="", create=True, idle_minutes=SESSION_IDLE_MINUTES):
+    """Call on every page run: keeps the person's session alive (last_seen). A new session
+    starts after sign-in or after the idle limit. create=False never starts one (workspace tab)."""
+    _ensure_schema()
+    now = datetime.now()
+
+    with _connect() as conn:
+        _ensure_activity_tables(conn)
+        row = conn.execute(
+            "SELECT id, last_seen FROM sessions WHERE username = ? AND logout_at IS NULL "
+            "ORDER BY id DESC LIMIT 1",
+            (username,),
+        ).fetchone()
+
+        if row and (now - datetime.strptime(row["last_seen"], STAMP)).total_seconds() \
+                <= max(idle_minutes, 1) * 60:
+            conn.execute("UPDATE sessions SET last_seen = ? WHERE id = ?", (now.strftime(STAMP), row["id"]))
+        elif create:
+            conn.execute(
+                "INSERT INTO sessions (username, name, login_at, last_seen) VALUES (?, ?, ?, ?)",
+                (username, name, now.strftime(STAMP), now.strftime(STAMP)),
+            )
+
+
+def session_expired(username, idle_minutes=SESSION_IDLE_MINUTES):
+    """True when the person's open session has been quiet for longer than the idle limit."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_activity_tables(conn)
+        row = conn.execute(
+            "SELECT last_seen FROM sessions WHERE username = ? AND logout_at IS NULL ORDER BY id DESC LIMIT 1",
+            (username,),
+        ).fetchone()
+
+    return bool(row) and idle_minutes > 0 and \
+        (datetime.now() - datetime.strptime(row["last_seen"], STAMP)).total_seconds() > idle_minutes * 60
+
+
+def close_session(username):
+    """Sign out: the open session ends now."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_activity_tables(conn)
+        conn.execute(
+            "UPDATE sessions SET logout_at = ?, last_seen = ? WHERE username = ? AND logout_at IS NULL",
+            (datetime.now().strftime(STAMP),) * 2 + (username,),
+        )
+
+
+def get_sessions():
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_activity_tables(conn)
+        rows = conn.execute("SELECT * FROM sessions ORDER BY id").fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def log_case_open(case_key, name):
+    """Remember when someone opened a case. A new row is written only when the person has not
+    opened it since its last status change, so the time taken counts from the real start."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_activity_tables(conn)
+        last_open = conn.execute(
+            "SELECT MAX(at) FROM case_opens WHERE case_key = ? AND name = ?", (case_key, name)
+        ).fetchone()[0]
+        last_change = conn.execute(
+            "SELECT at FROM status_history WHERE case_key = ? ORDER BY id DESC LIMIT 1", (case_key,)
+        ).fetchone()
+
+        if last_open and last_change:
+            try:
+                changed = datetime.strptime(last_change["at"], "%d-%m-%Y %I:%M %p")
+            except ValueError:
+                changed = None
+
+            if changed and datetime.strptime(last_open, STAMP) < changed:
+                last_open = None
+
+        if not last_open:
+            conn.execute(
+                "INSERT INTO case_opens (case_key, name, at) VALUES (?, ?, ?)",
+                (case_key, name, datetime.now().strftime(STAMP)),
+            )
+
+
+def get_case_opens():
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_activity_tables(conn)
+        rows = conn.execute("SELECT case_key, name, at FROM case_opens ORDER BY id").fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def get_decision_log():
+    """Every Hold / Approved / Rejected decision ever made (status_history)."""
+    _ensure_schema()
+    marks = ",".join("?" * len(FINAL_STATUSES))
+
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT case_key, status, by_user, at FROM status_history WHERE status IN ({marks}) ORDER BY id",
+            FINAL_STATUSES,
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+# =========================================================
+# LOGIN ATTEMPTS: 5 wrong passwords block the username for 5 minutes
+# =========================================================
+
+MAX_LOGIN_FAILS = 5
+LOGIN_BLOCK_MINUTES = 5
+LOGIN_FAILS_FORGOTTEN_AFTER_MINUTES = 30
+
+
+def _ensure_attempts_table(conn):
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS login_attempts "
+        "(username TEXT PRIMARY KEY, fails INTEGER, last_fail TEXT, blocked_until TEXT)"
+    )
+
+
+def login_blocked_seconds(username):
+    """Seconds this username is still blocked (0 = not blocked)."""
+    _ensure_schema()
+    name = (username or "").strip().lower()[:60]
+
+    with _connect() as conn:
+        _ensure_attempts_table(conn)
+        row = conn.execute("SELECT blocked_until FROM login_attempts WHERE username = ?", (name,)).fetchone()
+
+        if not row or not row["blocked_until"]:
+            return 0
+
+        left = (datetime.strptime(row["blocked_until"], STAMP) - datetime.now()).total_seconds()
+
+        if left <= 0:
+            conn.execute("DELETE FROM login_attempts WHERE username = ?", (name,))
+            return 0
+
+        return int(left) + 1
+
+
+def login_failed(username):
+    """Records a wrong password. Returns (attempt number, seconds blocked: 0 if not blocked yet)."""
+    _ensure_schema()
+    name = (username or "").strip().lower()[:60]
+    now = datetime.now()
+
+    with _connect() as conn:
+        _ensure_attempts_table(conn)
+        row = conn.execute("SELECT fails, last_fail FROM login_attempts WHERE username = ?", (name,)).fetchone()
+        fails = row["fails"] if row else 0
+
+        if row and row["last_fail"] and (now - datetime.strptime(row["last_fail"], STAMP)).total_seconds() \
+                > LOGIN_FAILS_FORGOTTEN_AFTER_MINUTES * 60:
+            fails = 0
+
+        fails += 1
+        blocked_until = None
+
+        if fails >= MAX_LOGIN_FAILS:
+            blocked_until = (now + timedelta(minutes=LOGIN_BLOCK_MINUTES)).strftime(STAMP)
+
+        conn.execute(
+            "INSERT OR REPLACE INTO login_attempts (username, fails, last_fail, blocked_until) VALUES (?, ?, ?, ?)",
+            (name, 0 if blocked_until else fails, now.strftime(STAMP), blocked_until),
+        )
+
+    return fails, (LOGIN_BLOCK_MINUTES * 60 if blocked_until else 0)
+
+
+def login_succeeded(username):
+    _ensure_schema()
+
+    with _connect() as conn:
+        _ensure_attempts_table(conn)
+        conn.execute("DELETE FROM login_attempts WHERE username = ?", ((username or "").strip().lower()[:60],))

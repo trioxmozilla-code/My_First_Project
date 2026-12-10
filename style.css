@@ -1,0 +1,1480 @@
+/* =========================================================
+   INSPECTION QC PORTAL - SHARED STYLESHEET
+   Used by app.py (portal) and pages/vehicle_workspace.py.
+   Workspace rules are scoped under .st-key-ws_root so they
+   never affect the portal.
+========================================================= */
+
+
+/* =========================================
+   GLOBAL STYLING
+========================================= */
+
+.block-container {
+    padding-top: 1.5rem;
+    padding-bottom: 2rem;
+    max-width: 100%;
+}
+
+h1, h2, h3 {
+    color: #1e293b;
+    font-weight: 700;
+}
+
+section[data-testid="stSidebar"] {
+    background-color: #f8fafc;
+    border-right: 1px solid #e2e8f0;
+}
+
+/* Hide Streamlit's automatic page navigation (custom sidebar is used) */
+[data-testid="stSidebarNav"],
+[data-testid="stSidebarNavSeparator"] {
+    display: none !important;
+}
+
+
+/* =========================================
+   DASHBOARD METRIC CARDS
+========================================= */
+
+div[data-testid="stMetric"] {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+div[data-testid="stMetricLabel"] {
+    color: #64748b;
+    font-weight: 600;
+}
+
+div[data-testid="stMetricValue"] {
+    color: #1e293b;
+    font-weight: 700;
+}
+
+
+/* =========================================
+   QUEUE BUTTONS (matched by key prefix so the
+   active button can carry an "_active" suffix)
+========================================= */
+
+[class*="st-key-queue_"] button {
+    width: 100% !important;
+    min-height: 46px !important;
+    border-radius: 9px !important;
+    font-size: 14px !important;
+    font-weight: 650 !important;
+    box-shadow: none !important;
+    transition: all 0.2s ease-in-out !important;
+    opacity: 1 !important;
+}
+
+[class*="st-key-queue_"][class*="_active"] button {
+    font-weight: 800 !important;
+    box-shadow: inset 0 -4px 0 currentColor !important;
+}
+
+/* B2B RETAIL - BLUE */
+[class*="st-key-queue_retail"] button {
+    background-color: #e8f1ff !important;
+    color: #2457a6 !important;
+    border: 1px solid #b9d1fa !important;
+}
+[class*="st-key-queue_retail"] button:hover {
+    background-color: #d9e8ff !important;
+    color: #194785 !important;
+    border-color: #8eb5f5 !important;
+}
+
+/* B2B REPO - PURPLE */
+[class*="st-key-queue_repo"] button {
+    background-color: #f0eaff !important;
+    color: #6941a5 !important;
+    border: 1px solid #d6c4fa !important;
+}
+[class*="st-key-queue_repo"] button:hover {
+    background-color: #e6d9ff !important;
+    color: #54318d !important;
+    border-color: #bea4f2 !important;
+}
+
+/* HOLD - AMBER */
+[class*="st-key-queue_hold"] button {
+    background-color: #fff4d9 !important;
+    color: #946200 !important;
+    border: 1px solid #f2d58c !important;
+}
+[class*="st-key-queue_hold"] button:hover {
+    background-color: #ffebbd !important;
+    color: #795000 !important;
+    border-color: #e9c56b !important;
+}
+
+/* APPROVED - GREEN */
+[class*="st-key-queue_approved"] button {
+    background-color: #e5f6ec !important;
+    color: #207245 !important;
+    border: 1px solid #b6e3c7 !important;
+}
+[class*="st-key-queue_approved"] button:hover {
+    background-color: #d3f0df !important;
+    color: #155b35 !important;
+    border-color: #91d5ad !important;
+}
+
+/* REJECTED - RED */
+[class*="st-key-queue_rejected"] button {
+    background-color: #fdeaea !important;
+    color: #b42332 !important;
+    border: 1px solid #f4c0c5 !important;
+}
+[class*="st-key-queue_rejected"] button:hover {
+    background-color: #fbd8dc !important;
+    color: #8f1725 !important;
+    border-color: #ed9da6 !important;
+}
+
+[class*="st-key-queue_"] button:focus {
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+
+/* =========================================
+   FILTERS / GENERAL CONTROLS
+========================================= */
+
+div[data-testid="stSelectbox"] label,
+div[data-testid="stTextInput"] label,
+div[data-testid="stDateInput"] label {
+    color: #475569;
+    font-weight: 600;
+    font-size: 13px;
+}
+
+div[data-testid="stSelectbox"] div[data-baseweb="select"],
+div[data-testid="stTextInput"] input,
+div[data-testid="stDateInput"] input {
+    border-radius: 7px;
+}
+
+hr {
+    border-color: #e2e8f0;
+    margin-top: 15px;
+    margin-bottom: 15px;
+}
+
+div[data-testid="stAlert"] {
+    border-radius: 9px;
+}
+
+
+/* =========================================
+   VEHICLE TABLE (portal)
+========================================= */
+
+.vehicle-native-header {
+    background: #edf2f8;
+    color: #334155;
+    font-weight: 700;
+    font-size: 12px;
+    line-height: 1.3;
+    padding: 12px 8px;
+    min-height: 44px;
+    border-bottom: 1px solid #dce3ed;
+}
+
+.vehicle-native-cell {
+    color: #334155;
+    font-size: 12px;
+    line-height: 1.35;
+    padding: 8px;
+    overflow-wrap: anywhere;
+}
+
+.vehicle-native-reg {
+    color: #1e293b;
+    font-weight: 700;
+    font-size: 12px;
+}
+
+.vehicle-native-type {
+    color: #64748b;
+    font-size: 11px;
+    margin-top: 4px;
+}
+
+.open-qc-new-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 38px;
+    box-sizing: border-box;
+    padding: 7px 8px;
+    border-radius: 8px;
+    background: #e8f1ff;
+    border: 1px solid #b9d1fa;
+    color: #2457a6 !important;
+    text-decoration: none !important;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    margin-bottom: 6px;
+}
+
+.open-qc-new-tab:hover {
+    background: #d9e8ff;
+    border-color: #8eb5f5;
+}
+
+[class*="st-key-history_eye_"] button {
+    min-height: 30px !important;
+    width: 34px !important;
+    padding: 0 !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 7px !important;
+    background: #fff !important;
+    color: #475569 !important;
+}
+
+[class*="st-key-history_eye_"] button:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+}
+
+/* History popup status badge */
+.status-badge {
+    display: inline-block;
+    padding: 5px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 800;
+}
+.status-approved { background: #e5f6ec; color: #207245; }
+.status-hold     { background: #fff4d9; color: #946200; }
+.status-rejected { background: #fdeaea; color: #b42332; }
+.status-process  { background: #e8f1ff; color: #2457a6; }
+
+
+/* =========================================================
+   VEHICLE INSPECTION WORKSPACE  (scoped to .st-key-ws_root)
+========================================================= */
+
+.stApp:has(.st-key-ws_root) {
+    background: #f4f7fb !important;
+}
+
+.stApp:has(.st-key-ws_root) header,
+.stApp:has(.st-key-ws_root) footer,
+.stApp:has(.st-key-ws_root) #MainMenu,
+.stApp:has(.st-key-ws_root) section[data-testid="stSidebar"],
+.stApp:has(.st-key-ws_root) [data-testid="stSidebarCollapsedControl"],
+.stApp:has(.st-key-ws_root) [data-testid="collapsedControl"] {
+    display: none !important;
+}
+
+.st-key-ws_root .page-title {
+    font-size: 27px;
+    font-weight: 800;
+    color: #142d4e;
+}
+
+.st-key-ws_root .page-subtitle {
+    font-size: 13px;
+    color: #64748b;
+    margin-top: 4px;
+    margin-bottom: 14px;
+}
+
+.st-key-ws_root .detail-label {
+    font-size: 10px;
+    color: #718096;
+    font-weight: 800;
+    letter-spacing: .5px;
+}
+
+.st-key-ws_root .detail-value {
+    font-size: 14px;
+    color: #172b4d;
+    font-weight: 750;
+    margin-top: 5px;
+    overflow-wrap: anywhere;
+}
+
+.st-key-ws_root .panel-title {
+    font-size: 19px;
+    font-weight: 800;
+    color: #17365d;
+    margin-bottom: 5px;
+}
+
+.st-key-ws_root .panel-subtitle {
+    font-size: 12px;
+    color: #718096;
+    margin-bottom: 15px;
+}
+
+.st-key-ws_root .status-pill {
+    display: inline-block;
+    background: #eaf2ff;
+    color: #174a85;
+    padding: 7px 13px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+/* Vehicle information strip */
+.st-key-ws_vehicle_strip {
+    background: #ffffff !important;
+    border: 1px solid #dce5f0 !important;
+    border-radius: 12px !important;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, .04);
+}
+
+/* Two panels: no box - each side has its own scroller (see bottom of file) */
+
+/* Tabs */
+.st-key-ws_root .stTabs [data-baseweb="tab-list"] {
+    gap: 8px;
+    background: #f1f5f9;
+    padding: 6px;
+    border-radius: 9px;
+}
+
+.st-key-ws_root .stTabs [data-baseweb="tab"] {
+    background: transparent;
+    border-radius: 7px;
+    color: #475569;
+    font-weight: 700;
+    padding: 8px 12px;
+}
+
+.st-key-ws_root .stTabs [aria-selected="true"] {
+    background: #ffffff !important;
+    color: #1d4ed8 !important;
+}
+
+/* Form labels / inputs */
+.st-key-ws_root div[data-testid="stTextInput"] label,
+.st-key-ws_root div[data-testid="stNumberInput"] label,
+.st-key-ws_root div[data-testid="stSelectbox"] label,
+.st-key-ws_root div[data-testid="stDateInput"] label,
+.st-key-ws_root div[data-testid="stTextArea"] label,
+.st-key-ws_root div[data-testid="stRadio"] label,
+.st-key-ws_root div[data-testid="stCheckbox"] label {
+    color: #475569 !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+}
+
+.st-key-ws_root div[data-testid="stTextInput"] input,
+.st-key-ws_root div[data-testid="stNumberInput"] input,
+.st-key-ws_root div[data-testid="stDateInput"] input,
+.st-key-ws_root div[data-testid="stTextArea"] textarea {
+    background: #f8fafc !important;
+    color: #172b4d !important;
+    border-radius: 8px !important;
+}
+
+.st-key-ws_root div[data-testid="stSelectbox"] div[data-baseweb="select"] > div {
+    background: #f8fafc !important;
+    border-radius: 8px !important;
+}
+
+/* Buttons inside the workspace */
+.st-key-ws_root div[data-testid="stButton"] button {
+    border-radius: 8px !important;
+    min-height: 40px !important;
+    font-weight: 750 !important;
+}
+
+/* QC category header buttons */
+[class*="st-key-category_toggle_"] button {
+    justify-content: flex-start !important;
+    text-align: left !important;
+    background: #ffffff !important;
+    border: 1px solid #d9e2ef !important;
+    color: #17365d !important;
+    font-size: 14px !important;
+    font-weight: 800 !important;
+    min-height: 46px !important;
+    padding: 10px 14px !important;
+}
+
+[class*="st-key-category_toggle_"] button:hover {
+    background: #edf4ff !important;
+    border-color: #8bb5ed !important;
+}
+
+[class*="st-key-category_toggle_"][class*="_open"] button {
+    background: linear-gradient(90deg, #17365d, #1765b3) !important;
+    border-color: #17365d !important;
+    color: #ffffff !important;
+}
+
+/* Category body */
+[class*="st-key-category_body_"] {
+    background: #f8fbff !important;
+    border: 1px solid #dce8f7 !important;
+    border-radius: 9px !important;
+    padding: 4px 6px;
+}
+
+/* Photo gallery */
+.st-key-media_panel [data-testid="stVerticalBlockBorderWrapper"] {
+    background: #ffffff !important;
+    border-radius: 10px !important;
+}
+
+.st-key-media_panel img {
+    max-width: 100% !important;
+    height: auto;
+    object-fit: contain;
+    border-radius: 7px;
+    cursor: zoom-in;
+}
+
+.st-key-media_panel [data-testid="stCaptionContainer"] {
+    color: #64748b !important;
+    font-size: 11px !important;
+}
+
+.st-key-media_panel div[data-testid="stSelectbox"] label {
+    font-size: 11px !important;
+}
+
+/* Delete buttons (photo / video / document) */
+[class*="st-key-delete_"] button {
+    color: #dc2626 !important;
+    border: 1px solid #fecaca !important;
+    background: #fff1f2 !important;
+    font-weight: 900 !important;
+    min-height: 30px !important;
+    padding: 0 8px !important;
+}
+
+[class*="st-key-delete_"] button:hover {
+    background: #fee2e2 !important;
+    border-color: #fca5a5 !important;
+}
+
+/* File uploader */
+.st-key-media_panel [data-testid="stFileUploader"] {
+    background: #f8fafc !important;
+    border: 1px dashed #b8c8dc !important;
+    border-radius: 9px !important;
+    padding: 8px !important;
+}
+
+/* Image editor: centred panel, 20% gap on all four sides.
+   A full-screen backdrop button behind it closes the editor when the
+   user clicks outside the panel. */
+.st-key-image_modal_backdrop {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    z-index: 1000000 !important;
+    background: rgba(15, 23, 42, 0.55) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.st-key-image_modal_backdrop div[data-testid="stButton"],
+.st-key-image_modal_backdrop button {
+    width: 100vw !important;
+    height: 100vh !important;
+    min-height: 100vh !important;
+    opacity: 0 !important;
+    cursor: pointer !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.st-key-image_modal {
+    position: fixed !important;
+    top: 12.5vh !important;
+    left: 12.5vw !important;
+    width: 75vw !important;
+    height: 75vh !important;
+    z-index: 1000001 !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    border-radius: 14px !important;
+    box-shadow: 0 20px 60px rgba(15, 23, 42, 0.35) !important;
+    padding: 12px 14px !important;
+    overflow: hidden !important;
+}
+
+/* image area = everything right of the toolbar, image centred in it */
+.editor-image-area {
+    width: 100%;
+    height: calc(75vh - 56px);
+    overflow: auto;
+    background: #f1f5f9;
+    border-radius: 10px;
+    display: flex;
+}
+
+/* At 100% the whole photo fits inside the popup; zoom enlarges the box */
+.editor-image-box {
+    flex: none;
+    margin: auto;
+}
+
+.editor-image-box img {
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    object-fit: contain !important;
+    border-radius: 6px;
+    cursor: default !important;
+    display: block;
+}
+
+/* icon toolbar in the left corner */
+.st-key-editor_tools {
+    gap: 8px !important;
+    align-items: center;
+}
+
+.st-key-editor_tools div[data-testid="stButton"] button {
+    width: 42px !important;
+    min-height: 42px !important;
+    padding: 0 !important;
+    font-size: 20px !important;
+    font-weight: 800 !important;
+    border-radius: 10px !important;
+}
+
+.st-key-editor_tools [data-testid="stCaptionContainer"] {
+    text-align: center;
+    font-size: 11px !important;
+}
+
+/* image centred inside the panel (crop mode) */
+.st-key-image_modal [data-testid="stImage"] {
+    display: flex !important;
+    justify-content: center !important;
+}
+
+.st-key-image_modal img {
+    max-width: 100% !important;
+    height: auto;
+}
+
+/* Image editor dialog toolbar */
+.st-key-image_modal div[data-testid="stButton"] button {
+    min-height: 38px !important;
+    font-weight: 700 !important;
+}
+
+/* Decision-button colours */
+.st-key-decision_hold button {
+    background: #fff4d9 !important;
+    color: #946200 !important;
+    border: 1px solid #f2d58c !important;
+}
+.st-key-decision_reject button {
+    background: #fdeaea !important;
+    color: #b42332 !important;
+    border: 1px solid #f4c0c5 !important;
+}
+.st-key-decision_approve button {
+    background: #e5f6ec !important;
+    color: #207245 !important;
+    border: 1px solid #b6e3c7 !important;
+}
+
+
+/* =========================================
+   RESPONSIVE
+========================================= */
+
+@media screen and (max-width: 900px) {
+
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    [class*="st-key-queue_"] button {
+        font-size: 12px !important;
+        min-height: 42px !important;
+    }
+
+    .st-key-ws_root .page-title {
+        font-size: 22px;
+    }
+}
+
+
+/* Delete-all buttons */
+[class*="st-key-delete_all_"] button {
+    color: #b42332 !important;
+    background: #fff1f2 !important;
+    border: 1px solid #fecaca !important;
+    font-weight: 800 !important;
+}
+
+[class*="st-key-delete_all_"] button:hover {
+    background: #fee2e2 !important;
+    border-color: #fca5a5 !important;
+}
+
+[class*="st-key-delete_all_yes_"] button {
+    background: #dc2626 !important;
+    color: #ffffff !important;
+    border-color: #dc2626 !important;
+}
+
+/* PDF viewer: one page at full width, scroll down inside the area.
+   The page-arrows / delete-pages bar sits under the area. */
+.editor-image-area.pdf-area {
+    display: block;
+    height: calc(75vh - 132px);
+    overflow-y: auto;
+    overflow-x: auto;
+}
+
+.editor-image-box.pdf-box {
+    height: auto !important;
+    margin: 0 auto;
+}
+
+.editor-image-box.pdf-box img {
+    width: 100% !important;
+    height: auto !important;
+    object-fit: fill !important;
+}
+
+.doc-section-title {
+    font-size: 13px;
+    font-weight: 800;
+    color: #17365d;
+    margin: 6px 0 8px 0;
+}
+
+
+/* =========================================================
+   RESIZABLE / COLLAPSIBLE PANELS
+========================================================= */
+
+/* left column width comes from the drag divider (default 46%) */
+.st-key-ws_split [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child {
+    flex: 0 0 var(--ws-left-w, 50%) !important;
+    width: var(--ws-left-w, 50%) !important;
+    min-width: 0 !important;
+}
+
+.st-key-ws_split [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+}
+
+/* Image Manager collapsed: keep it alive but out of sight */
+.st-key-ws_hidden {
+    display: none !important;
+}
+
+/* the helper that runs the divider script takes no space */
+.st-key-ws_js {
+    height: 0 !important;
+    overflow: hidden !important;
+    margin: 0 !important;
+}
+
+/* hide / show button */
+.st-key-ws_toggle_images button {
+    min-height: 34px !important;
+    font-size: 13px !important;
+    font-weight: 800 !important;
+    color: #17365d !important;
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+}
+
+.st-key-ws_toggle_images button:hover {
+    background: #edf4ff !important;
+    border-color: #8bb5ed !important;
+}
+
+/* the draggable divider (added to the page by the small script) */
+.ws-splitter {
+    position: fixed;
+    width: 14px;
+    z-index: 50;
+    cursor: col-resize;
+    display: none;
+}
+
+.ws-splitter::before {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    border-radius: 4px;
+    background: #cbd5e1;
+    transition: background 0.15s;
+}
+
+/* grip in the middle of the bar */
+.ws-grip {
+    position: absolute;
+    top: 50%;
+    left: -7px;
+    width: 28px;
+    height: 44px;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #ffffff;
+    border: 2px solid #94a3b8;
+    border-radius: 14px;
+    color: #475569;
+    font-size: 18px;
+    font-weight: 900;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+    transition: all 0.15s;
+}
+
+.ws-splitter:hover::before,
+.ws-splitter.active::before {
+    background: #1765b3;
+}
+
+.ws-splitter:hover .ws-grip,
+.ws-splitter.active .ws-grip {
+    border-color: #1765b3;
+    color: #1765b3;
+}
+
+/* exactly 50 | 50 -> green */
+.ws-splitter.is-centre::before {
+    background: #16a34a;
+}
+
+.ws-splitter.is-centre .ws-grip {
+    border-color: #16a34a;
+    color: #16a34a;
+}
+
+/* "46 | 54" label shown while hovering / dragging */
+.ws-splitter-label {
+    position: fixed;
+    z-index: 2000001;
+    display: none;
+    padding: 5px 12px;
+    border-radius: 14px;
+    background: #17365d;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 800;
+    white-space: nowrap;
+    transform: translateX(-50%);
+    pointer-events: none;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.3);
+}
+
+.ws-splitter-label.show {
+    display: block;
+}
+
+.ws-splitter-label.centre {
+    background: #16a34a;
+}
+
+.ws-splitter-shield {
+    position: fixed;
+    inset: 0;
+    z-index: 2000000;
+    cursor: col-resize;
+}
+
+/* no divider while the Image Manager is hidden */
+.stApp:not(:has(.st-key-ws_split)) .ws-splitter,
+.stApp:not(:has(.st-key-ws_split)) .ws-splitter-label {
+    display: none !important;
+}
+
+
+@media screen and (max-width: 900px) {
+    .st-key-ws_split [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child,
+    .st-key-ws_split [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2) {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+    }
+}
+
+
+/* =========================================================
+   TWO PANELS: NO BOX, EACH SIDE HAS ITS OWN SCROLLER
+========================================================= */
+
+.st-key-media_panel,
+.st-key-qc_panel {
+    flex: 0 0 auto !important;
+    height: max(600px, calc(100vh - 70px)) !important;
+    max-height: max(600px, calc(100vh - 70px)) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 12px 24px 0 !important;
+    scrollbar-width: thin;
+    scrollbar-color: #b8c8dc transparent;
+}
+
+.st-key-media_panel::-webkit-scrollbar,
+.st-key-qc_panel::-webkit-scrollbar {
+    width: 8px;
+}
+
+.st-key-media_panel::-webkit-scrollbar-thumb,
+.st-key-qc_panel::-webkit-scrollbar-thumb {
+    background: #b8c8dc;
+    border-radius: 8px;
+}
+
+/* =========================================================
+   THUMBNAIL GRIDS - as many cards per row as the width allows
+========================================================= */
+
+/* helper containers that only carry CSS */
+[class*="st-key-css_thumbs_"] {
+    display: none !important;
+}
+
+.st-key-grid_photos,
+[class*="st-key-grid_docs_"] {
+    display: grid !important;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important;
+    gap: 12px !important;
+    align-items: start;
+}
+
+.st-key-grid_photos > *,
+[class*="st-key-grid_docs_"] > * {
+    min-width: 0 !important;
+    width: auto !important;
+}
+
+/* thumbnail = a button painted with the picture (see thumb_css in the page) */
+[class*="st-key-thumb_"] {
+    width: 100% !important;
+}
+
+[class*="st-key-thumb_"] button {
+    width: 100% !important;
+    aspect-ratio: 4 / 3;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    color: transparent !important;
+    background-color: #f1f5f9 !important;
+    background-repeat: no-repeat !important;
+    background-position: center !important;
+    background-size: contain !important;
+    border: 1px solid #dce5f0 !important;
+    border-radius: 8px !important;
+    cursor: zoom-in !important;
+}
+
+[class*="st-key-thumb_"] button:hover {
+    border-color: #1765b3 !important;
+    box-shadow: 0 0 0 2px rgba(23, 101, 179, 0.25) !important;
+}
+
+
+/* Open QC shown as unavailable (executive, vehicle not assigned to them) */
+.open-qc-disabled {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 38px;
+    box-sizing: border-box;
+    padding: 7px 8px;
+    border-radius: 8px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    color: #94a3b8 !important;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    margin-bottom: 6px;
+    cursor: not-allowed;
+}
+
+/* small Assign popover button in the table */
+[data-testid="stPopover"] button {
+    min-height: 30px !important;
+    padding: 0 8px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    border-radius: 7px !important;
+}
+
+/* keep the "Assign" label readable in the narrow Action column */
+[data-testid="stPopover"] button [data-testid="stIconMaterial"] {
+    display: none !important;
+}
+
+[data-testid="stPopover"] button p {
+    white-space: nowrap;
+}
+
+/* Icon buttons (Open QC / Inspection Report) in the QC Reports list */
+.open-qc-new-tab.icon-only {
+    font-size: 17px;
+    padding: 6px 0;
+    text-align: center;
+    display: block;
+}
+
+[class*="st-key-report_dl_"] button,
+[class*="st-key-report_err_"] button,
+[class*="st-key-report_na_"] button {
+    font-size: 17px;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+/* Never let the scrolling panels squeeze their content (the Decision Remarks
+   box was collapsing to zero height and hiding under the buttons). */
+.st-key-qc_panel [data-testid="stElementContainer"],
+.st-key-qc_panel [data-testid="stVerticalBlock"],
+.st-key-qc_panel [data-testid="stHorizontalBlock"],
+.st-key-qc_panel [data-testid="stExpander"],
+.st-key-media_panel [data-testid="stElementContainer"],
+.st-key-media_panel [data-testid="stVerticalBlock"],
+.st-key-media_panel [data-testid="stHorizontalBlock"],
+.st-key-media_panel [data-testid="stExpander"] {
+    flex-shrink: 0 !important;
+}
+
+/* ---------- profile menu: fixed, top right corner ---------- */
+.st-key-profile_menu {
+    position: fixed;
+    top: 0.7rem;
+    right: 1.5rem;
+    z-index: 1000;
+    width: auto !important;
+}
+
+.st-key-profile_menu button {
+    border-radius: 999px;
+    padding: 0.25rem 1rem;
+    background: #ffffff;
+    border: 1px solid #d6dbe6;
+    font-weight: 600;
+}
+
+/* tag dropdowns in the photo / document cards: smaller text so more of the name fits */
+[class*="st-key-card_ph_"] [data-testid="stSelectbox"] input,
+[class*="st-key-card_doc_"] [data-testid="stSelectbox"] input {
+    font-size: 12px !important;
+}
+
+
+/* ===== AI progress: a small car with a nitro flame, driving left to right ===== */
+/* A cover over the whole page while the AI works: nothing but the animation is shown. */
+/* the card centres itself in the window; its ::before covers the whole page behind it */
+.car-card {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(480px, 92vw);
+    height: fit-content;
+    z-index: 3000001;
+    background: #ffffff;
+    border: 1px solid #e3e6ee;
+    border-radius: 14px;
+    box-shadow: 0 8px 28px rgba(20, 30, 60, 0.12);
+    padding: 14px 20px 12px;
+}
+
+.car-card::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background: #f4f6fb;
+    z-index: -1;
+}
+
+.car-text {
+    font-size: 13px;
+    color: #3b4256;
+    margin-bottom: 8px;
+}
+
+.car-track {
+    position: relative;
+    height: 34px;
+    border-bottom: 5px solid #e9ecf3;
+    margin-left: 40px;             /* room for the flame at the start */
+}
+
+.car-fill {
+    position: absolute;
+    left: 0;
+    bottom: -5px;
+    height: 5px;
+    background: linear-gradient(90deg, #e63946, #ff9f1c);
+    border-radius: 3px;
+    transition: width .5s linear;
+}
+
+.car-runner {
+    position: absolute;
+    bottom: -1px;
+    width: 64px;
+    height: 28px;
+    transition: left .5s linear;
+}
+
+.car-runner svg {
+    transform: scaleX(-1);         /* the car faces right */
+}
+
+.car-flame {
+    position: absolute;
+    right: 62px;
+    top: 13px;
+    width: 38px;
+    height: 10px;
+}
+
+.car-flame i {
+    position: absolute;
+    right: 0;
+    top: 0;
+    height: 100%;
+    transform-origin: right center;
+    border-radius: 60% 0 0 60%;
+    animation: nitro .16s ease-in-out infinite alternate;
+}
+
+.car-flame i:nth-child(1) {
+    width: 100%;
+    background: linear-gradient(270deg, #ffd166, #ff7b00 45%, rgba(255, 60, 0, 0));
+}
+
+.car-flame i:nth-child(2) {
+    width: 55%;
+    top: 2px;
+    height: 6px;
+    background: linear-gradient(270deg, #ffffff, #4cc9f0 55%, rgba(76, 201, 240, 0));
+    animation-duration: .11s;
+}
+
+@keyframes nitro {
+    from { transform: scaleX(.65); opacity: .85; }
+    to   { transform: scaleX(1.15); opacity: 1; }
+}
+
+[data-testid="stStatusWidget"] {
+    display: none !important;
+}
+
+/* ---------- professional alert cards ---------- */
+.notice {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    margin: 8px 0;
+    border: 1px solid var(--n-line);
+    border-left: 4px solid var(--n-main);
+    border-radius: 8px;
+    background: var(--n-bg);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
+}
+
+.notice-error   { --n-main: #d92d20; --n-bg: #fef3f2; --n-line: #fecdca; }
+.notice-warning { --n-main: #dc6803; --n-bg: #fffaeb; --n-line: #fedf89; }
+.notice-success { --n-main: #079455; --n-bg: #ecfdf3; --n-line: #abefc6; }
+.notice-info    { --n-main: #1570ef; --n-bg: #eff8ff; --n-line: #b2ddff; }
+
+.notice-icon {
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: var(--n-main);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 22px;
+    text-align: center;
+}
+
+.notice-title {
+    color: #101828;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+}
+
+.notice-text {
+    color: #475467;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.notice-text p { margin: 2px 0 0; }
+.notice-text ul { margin: 4px 0 0; padding-left: 18px; }
+.notice-text li { margin: 2px 0; }
+
+/* ---------- dashboard stat cards ---------- */
+.stat-card {
+    --c: #2f5bd8; --c2: #5b8def; --soft: #eaf0ff;
+    position: relative;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 20px 20px 20px 24px;
+    background: #fff;
+    border: 1px solid #e4e9f2;
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 6px 18px rgba(16, 24, 40, .05);
+    overflow: hidden;
+    transition: transform .18s ease, box-shadow .18s ease;
+}
+
+.stat-card::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 5px;
+    background: linear-gradient(180deg, var(--c2), var(--c));
+}
+
+.stat-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 2px 4px rgba(16, 24, 40, .06), 0 14px 28px rgba(16, 24, 40, .10);
+}
+
+.stat-blue   { --c: #2f5bd8; --c2: #5b8def; --soft: #eaf0ff; }
+.stat-green  { --c: #079455; --c2: #3ccb7f; --soft: #e7f8ef; }
+.stat-orange { --c: #dc6803; --c2: #f79009; --soft: #fff3e0; }
+.stat-purple { --c: #7a3fd1; --c2: #a77bf0; --soft: #f2eaff; }
+
+.stat-icon {
+    flex: 0 0 48px;
+    width: 48px; height: 48px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: var(--soft);
+    color: var(--c);
+}
+
+.stat-label {
+    color: #667085;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.stat-value {
+    color: #101828;
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+.stat-note {
+    color: #98a2b3;
+    font-size: 12.5px;
+}
+
+/* ---------- AI Insights card ---------- */
+.insight {
+    --c: #079455; --soft: #ecfdf3; --line: #abefc6;
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 14px 16px;
+    margin: 8px 0 4px;
+    background: linear-gradient(135deg, var(--soft), #fff 70%);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 6px 16px rgba(16, 24, 40, .05);
+}
+
+.insight-review    { --c: #dc6803; --soft: #fffaeb; --line: #fedf89; }
+.insight-attention { --c: #d92d20; --soft: #fef3f2; --line: #fecdca; }
+
+.insight-ring {
+    flex: 0 0 64px;
+    width: 64px; height: 64px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: conic-gradient(var(--c) calc(var(--p) * 1%), #e4e7ec 0);
+    position: relative;
+}
+
+.insight-ring span {
+    position: absolute;
+    inset: 7px;
+    border-radius: 50%;
+    background: #fff;
+    display: grid;
+    place-items: center;
+    color: var(--c);
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.insight-title {
+    color: #101828;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.insight-title small {
+    margin-left: 8px;
+    color: #98a2b3;
+    font-size: 11.5px;
+    font-weight: 500;
+}
+
+.insight-text { color: #475467; font-size: 13px; margin: 2px 0 8px; }
+
+.insight-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.insight-chips span {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid var(--line);
+    color: #344054;
+    font-size: 12px;
+}
+
+/* ---------- sign-in / choose-password pages ---------- */
+[data-testid="stApp"]:has(.st-key-auth_page) { background: #fff; }
+
+[data-testid="stMainBlockContainer"]:has(.st-key-auth_page) {
+    max-width: 100% !important;
+    padding: 0 !important;
+}
+
+.auth-left {
+    position: fixed;
+    left: 0; top: 0; bottom: 0;
+    width: 53.0%;
+    overflow: hidden;
+    padding: 56px 60px;
+    color: #fff;
+    background:
+        radial-gradient(700px 420px at 75% 78%, rgba(91, 141, 239, .55), transparent 70%),
+        linear-gradient(155deg, #0b1647 0%, #17308a 55%, #2447b8 115%);
+}
+
+.auth-left::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(rgba(255, 255, 255, .045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, .045) 1px, transparent 1px);
+    background-size: 44px 44px;
+    -webkit-mask: linear-gradient(180deg, #000, transparent 75%);
+            mask: linear-gradient(180deg, #000, transparent 75%);
+}
+
+.auth-left > * { position: relative; }
+
+.auth-brand { display: flex; align-items: center; gap: 14px; }
+
+.auth-mark {
+    width: 48px; height: 48px;
+    display: grid; place-items: center;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .14);
+    border: 1px solid rgba(255, 255, 255, .28);
+}
+
+.auth-name { font-size: 21px; font-weight: 800; letter-spacing: .18em; line-height: 1; }
+.auth-sub  { margin-top: 5px; color: #aebfff; font-size: 11px; font-weight: 500; letter-spacing: .22em; }
+
+.auth-headline {
+    max-width: 520px;
+    margin: 46px 0 12px;
+    font-size: clamp(30px, 3.1vw, 42px);
+    font-weight: 800;
+    line-height: 1.1;
+}
+
+.auth-headline em {
+    font-style: normal;
+    background: linear-gradient(90deg, #8fb0ff, #c7d8ff);
+    -webkit-background-clip: text;
+            background-clip: text;
+    color: transparent;
+}
+
+.auth-text { max-width: 470px; color: #c7d4ff; font-size: 15.5px; line-height: 1.5; }
+
+.auth-pills { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+
+.auth-pills span {
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .1);
+    border: 1px solid rgba(255, 255, 255, .2);
+    color: #e6edff;
+    font-size: 12.5px;
+}
+
+.auth-hero { position: absolute !important; left: 30px; right: 30px; bottom: 30px; height: 290px; }
+.auth-hero svg { position: absolute; left: 50%; bottom: 0; height: 80%; width: auto; transform: translateX(-50%); }
+
+.auth-chip {
+    position: absolute;
+    z-index: 2;
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 11px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, .96);
+    box-shadow: 0 8px 20px rgba(5, 12, 50, .35);
+    color: #14246b;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.auth-chip i { width: 8px; height: 8px; border-radius: 50%; background: #12b76a; }
+.auth-chip.warn i { background: #f79009; }
+
+.st-key-auth_box {
+    width: min(372px, 88%);
+    min-height: 100vh;
+    margin: 0 auto;
+    justify-content: center;
+}
+
+.auth-heading { color: #14246b; font-size: 30px; font-weight: 800; line-height: 1.2; }
+.auth-heading.auth-plain, .auth-heading.auth-afternoon, .auth-heading.auth-morning, .auth-heading.auth-evening {
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.auth-plain     { background-image: linear-gradient(90deg, #1f3a93, #3b6ff0); }
+.auth-morning   { background-image: linear-gradient(90deg, #ea580c, #f59e0b); }
+.auth-afternoon { background-image: linear-gradient(90deg, #1d4ed8, #0ea5e9); }
+.auth-evening   { background-image: linear-gradient(90deg, #4338ca, #8b5cf6); }
+.auth-caption { margin: 4px 0 22px; color: #667085; font-size: 14.5px; }
+
+.st-key-auth_box [data-testid="stForm"] { padding: 0; border: 0; }
+
+.st-key-auth_box button[kind="primaryFormSubmit"],
+.st-key-auth_box button[kind="primary"] {
+    height: 46px;
+    border: 0;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #1f3a93, #2f5bd8);
+    box-shadow: 0 6px 14px rgba(47, 91, 216, .28);
+    font-weight: 600;
+}
+
+.auth-secure { margin-top: 18px; color: #98a2b3; font-size: 12.5px; text-align: center; }
+.auth-secure b { color: #2f5bd8; font-weight: 600; }
+
+.auth-caps {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    margin: -6px 0 8px;
+    color: #b54708;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.st-key-auth_box .notice { margin: 0 0 16px; }
+
+/* the car drives in, the labels pop up one by one, the headlight pulses */
+@keyframes auth-drive { from { transform: translateX(-170%); } to { transform: translateX(-50%); } }
+@keyframes auth-pop   { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes auth-beam  { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+
+.auth-hero svg { animation: auth-drive 1.6s cubic-bezier(.2, .8, .2, 1) both; }
+.auth-chip { animation: auth-pop .5s ease both; }
+.auth-chip:nth-child(1) { animation-delay: 1.5s; }
+.auth-chip:nth-child(2) { animation-delay: 1.8s; }
+.auth-chip:nth-child(3) { animation-delay: 2.1s; }
+.auth-beam { animation: auth-beam 2.4s ease-in-out 2.4s infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-hero svg, .auth-chip, .auth-beam { animation: none; }
+}
+
+@media (max-width: 900px) {
+    .auth-left { display: none; }
+    .st-key-auth_page [data-testid="stColumn"]:first-child { display: none; }
+    [data-testid="stMainBlockContainer"]:has(.st-key-auth_page) { padding: 0 16px !important; }
+}
+
+[data-testid="stApp"]:has(.st-key-auth_page) [data-testid="stHeader"] { background: transparent; }
+
+/* shorter screens: keep the brand panel tidy */
+@media (max-height: 720px) {
+    .auth-pills { display: none; }
+    .auth-headline { margin-top: 28px; }
+    .auth-hero { height: 220px; }
+    .auth-chip { transform: scale(.9); }
+}
+
+@media (max-height: 600px) {
+    .auth-hero { display: none; }
+}
+
+/* the little scripts of the sign-in page take no space */
+.st-key-auth_box [data-testid="stHtml"] { display: none; }
+
+.auth-copy {
+    position: fixed;
+    left: 53%; right: 0; bottom: 16px;
+    color: #b0b7c3;
+    font-size: 11.5px;
+    text-align: center;
+}
+
+/* the sign-in page fits the screen: no scrollbar */
+[data-testid="stMain"]:has(.st-key-auth_page),
+[data-testid="stApp"]:has(.st-key-auth_page) { overflow: hidden; }
+
+
+@media (max-width: 900px) {
+    .auth-copy { left: 0; }
+}
+
+/* number plate alert: one full-width rectangular card, the ✕ sits inside its top-right corner */
+[class*="st-key-plate_alert_"] { position: relative; }
+[class*="st-key-plate_alert_"] .notice { margin: 0; padding-right: 44px; }
+[class*="st-key-plate_alert_"] [data-testid="stElementContainer"]:has(button) {
+    position: absolute; top: 8px; right: 10px; width: auto; z-index: 2;
+}
+[class*="st-key-plate_alert_"] button {
+    min-height: 0; height: 26px; width: 26px; padding: 0;
+    border: 0; background: transparent; color: #9a3412; box-shadow: none;
+}
+[class*="st-key-plate_alert_"] button:hover { background: rgba(0,0,0,.07); }
+
+/* a category with required fields still empty, after Finish / Save / Approve */
+[class*="st-key-category_toggle_"][class*="_gap"] button { border: 1px solid #dc2626 !important; }

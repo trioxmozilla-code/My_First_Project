@@ -1,0 +1,9 @@
+username | name | role | one-time password
+------------------------------------------------------------
+manager.1 | Manager 1 | Manager | C4dEemCUz3
+manager.2 | Manager 2 | Manager | 27NFZXgb9f
+amit | Amit | Executive | 72W64EeBym
+deepak | Deepak | Executive | RKfp2JQuPY
+rahul | Rahul | Executive | ESBqRXNckD
+vikas | Vikas | Executive | HUm9NNyfMW
+admin | Administrator | Admin | prqeaNHTz2
