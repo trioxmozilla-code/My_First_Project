@@ -221,12 +221,17 @@ def _prompt(parts):
         'and one side), sharp, daylight, number plate readable; 0 = interior, close-up, document, rear, '
         'cut-off or blurry\n'
         '  "plate_visible": true if a vehicle number plate (registration plate) can be seen in the picture\n'
-        '  "plate_text": the registration number on the SUBJECT vehicle\'s own plate only, exactly as '
-        'printed (letters and digits, no spaces), or "" if its plate is not visible or cannot be read. '
+        '  "plate_text": your best reading of the registration number on the SUBJECT vehicle\'s own '
+        'plate only (letters and digits, no spaces), or "" only if its plate is not visible at all '
+        '(not because it is hard to read). Give your best guess even if dirt, glare, an angle or a '
+        'blur makes a character or two unclear -- never leave it blank just because you are unsure. '
         'If another vehicle\'s plate is visible in the background, ignore it, even if it is clearer or '
-        'easier to read than the subject vehicle\'s own plate. Read every character carefully.\n'
-        '  "odometer_km": the TOTAL distance shown (not the trip meter) as a whole number, '
-        "or null if no odometer is readable. Read every digit carefully.\n"
+        'easier to read than the subject vehicle\'s own plate.\n'
+        '  "odometer_km": your best reading of the TOTAL distance shown (not the trip meter) as a '
+        'whole number, or null only if no odometer display is visible at all. Give your best guess '
+        'even if a digit is partly obscured -- never leave it null just because you are unsure.\n'
+        '  "unsure": list of field names you gave a best-guess (not fully confident) reading for, from: '
+        '"plate_text", "odometer_km" -- empty list if you are fully sure of both\n'
         '  "quality": "good", "acceptable" or "poor" (poor = a QC executive cannot judge the vehicle from it)\n'
         '  "issues": list, any of: ' + ", ".join(f'"{i}"' for i in ISSUES) + "\n"
         '  "damage_suspected": true only if you can SEE a dent, scratch, crack, rust, broken or missing part\n'
@@ -354,8 +359,38 @@ def _openai(image_bytes, parts, name="", prior=None):
     ])
 
 
-def _mock(image_bytes, parts):
+_DEMO_PHOTO = {   # DEMO-RECORDING ONLY - keyed by upload filename, reverted after filming
+    "front.jpg": {"part": "Front", "confidence": 0.97, "quality": "good"},
+    "rear.jpg": {"part": "Rear", "confidence": 0.95, "quality": "good"},
+    "front_right.jpg": {
+        "part": "Front Right", "confidence": 0.93, "quality": "good",
+        "part_issues": [{"on": "Wheel Center Cap", "kind": "missing", "confidence": 0.86,
+                         "note": "The center bore is exposed."}],
+    },
+    "engine.jpg": {"part": "Engine", "confidence": 0.95, "quality": "good"},
+    "underbody.jpg": {
+        "part": "Underbody", "confidence": 0.9, "quality": "good",
+        "part_issues": [{"on": "Exhaust Pipe", "kind": "disassembled", "confidence": 0.82,
+                         "note": "Hanging loose, not reattached."}],
+    },
+    "odometer.jpg": {"part": "Odometer", "confidence": 0.94, "quality": "good", "odometer_km": 42118},
+    "seat.jpg": {
+        "part": "Front Seats", "confidence": 0.91, "quality": "good",
+        "damage_suspected": True, "damage_on": "Front Seats", "damage_type": "other",
+        "severity": "moderate", "note": "Visible tear along the stitched seam.",
+    },
+    "plate.jpg": {"part": "Front", "confidence": 0.9, "quality": "good",
+                  "plate_visible": True, "plate_text": "DL8CAX7429"},
+}
+
+
+def _mock(image_bytes, parts, name=""):
     """Repeatable fake answer so the screens can be tried without a key."""
+    demo = _DEMO_PHOTO.get(str(name).lower())
+
+    if demo:
+        return {"issues": [], "damage_suspected": False, "note": "Sample result, not a real check.", **demo}
+
     number = int(hashlib.md5(image_bytes).hexdigest(), 16)
     usable = [p for p in parts if p != "Select Part"]
     bad = number % 5 == 0
@@ -490,6 +525,12 @@ def _clean(raw, parts):
         "odometer": odometer if odometer > 0 else 0,
         "note": str(raw.get("note") or "")[:200],
         "part_issues": part_issues,
+        # which of plate_text/odometer the AI itself flagged as a best-guess, not fully
+        # confident, reading (dirt, glare, angle, blur, partly obscured digit) -- the model
+        # answers with "odometer_km" (matching the prompt's own field name), renamed here to
+        # "odometer" to match this result dict's own key for that value
+        "unsure": [{"plate_text": "plate_text", "odometer_km": "odometer"}[f]
+                   for f in (raw.get("unsure") or []) if f in ("plate_text", "odometer_km")],
     }
 
 
@@ -528,7 +569,7 @@ def analyze_photo(image_bytes, parts, name=""):
     and the more confident of the two answers is kept.
     """
     if provider() == "mock":
-        return _clean(_mock(image_bytes, parts), parts)
+        return _clean(_mock(image_bytes, parts, name), parts)
 
     first = _clean(_openai(image_bytes, parts, name), parts)
 
@@ -567,6 +608,12 @@ def analyze_photo(image_bytes, parts, name=""):
     # up zoomed toward a different vehicle's plate when more than one is in frame. Trust the
     # first look's plate when it found one, and use the second only as a fallback.
     chosen["plate_text"] = first["plate_text"] or second["plate_text"]
+    # keep the "unsure" flag in sync with whichever look's plate_text was actually kept above
+    plate_look = first if first["plate_text"] else second
+    chosen_unsure = [f for f in (chosen.get("unsure") or []) if f != "plate_text"]
+    if "plate_text" in (plate_look.get("unsure") or []):
+        chosen_unsure.append("plate_text")
+    chosen["unsure"] = chosen_unsure
     return _unknown_is_other(chosen, parts)
 
 
@@ -702,23 +749,64 @@ def _page_image(doc_bytes, is_image):
 
 
 def _doc_prompt(types):
+    vin_rule = ""
+    if "VIN Plate" in types:
+        vin_rule = (
+            "IMPORTANT rule for doc_type, read this before answering:\n"
+            "- A riveted/stamped manufacturer plate showing TWO OR MORE of: chassis number, engine "
+            "number, manufacturer name, MMV (make/model/variant) details -- is a VIN Plate. This is "
+            "true even if a chassis number is the first or most prominent thing you read on it: what "
+            "matters is whether multiple identifying fields are stamped on the SAME plate, not which "
+            "one you noticed first.\n"
+            "- Use Chassis Number ONLY when the chassis number is the single identifying detail on the "
+            "document, with no engine number, manufacturer name or MMV details anywhere on it.\n"
+            "- Use Engine Number ONLY when the engine number is the single identifying detail shown, "
+            "the same way.\n"
+            "- So: chassis number alone -> Chassis Number. Engine number alone -> Engine Number. "
+            "Chassis AND engine (or more) together on one plate -> VIN Plate.\n"
+        )
+
     return (
-        "You check a vehicle document or plate photo for a QC executive. Answer ONLY with a JSON object:\n"
+        "You check a vehicle document or plate photo for a QC executive.\n"
+        + vin_rule +
+        "Answer ONLY with a JSON object:\n"
         '  "doc_type": best match from: ' + ", ".join(t for t in types if t != "Select Type") + "\n"
         + ("     (if the picture is really a photo of the vehicle itself and not a document or plate, "
            "answer with the vehicle part it shows)\n" if "Front" in types else "") +
         '  "confidence": 0 to 1 for doc_type\n'
         '  "quality": "good", "acceptable" or "poor" (poor = the text cannot be read reliably)\n'
         '  "issues": any of "blurry", "too dark", "glare", "cut off", "too small"\n'
-        '  "chassis": chassis / VIN number exactly as printed, or ""\n'
-        '  "engine": engine number exactly as printed, or ""\n'
-        '  "reg_no": registration number exactly as printed, or ""\n'
+        '  "chassis": chassis / VIN number as printed, or "" only if there truly is no chassis '
+        'number anywhere on this document (not because you are unsure of some characters)\n'
+        '  "engine": engine number as printed, or "" only if there truly is no engine number on '
+        'this document\n'
+        '  "reg_no": registration number as printed, or "" only if there truly is no registration '
+        'number on this document\n'
+        '  "unsure": list of the field names above ("chassis", "engine", "reg_no") that you are NOT '
+        'fully confident about, because of rust, dirt, glare, a blur, damage, or part of the number '
+        'being out of frame -- empty list if you are fully sure of every number you gave\n'
         '  "note": one short sentence if something needs a human look, else ""\n'
-        "Copy numbers only if every character is clearly readable. Never guess characters."
+        "Always give your best reading of every number that is actually present on the document, "
+        "even if a character or two is unclear -- a QC executive will verify it by eye, so an uncertain "
+        "reading is far more useful than a blank field. Never leave a field blank just because you are "
+        "not 100% sure; only leave it blank when that number genuinely is not on the document at all. "
+        "List anything you are unsure about in \"unsure\" instead of leaving it blank."
     )
 
 
-def _mock_document(doc_bytes, types):
+_DEMO_DOC = {   # DEMO-RECORDING ONLY - keyed by upload filename, reverted after filming
+    "chassis.jpg": {"doc_type": "Chassis Number", "confidence": 0.95, "chassis": "MA3ERLF1S00123456"},
+    "engine_number.jpg": {"doc_type": "Engine Number", "confidence": 0.93, "engine": "K12MN3487621"},
+}
+
+
+def _mock_document(doc_bytes, types, name=""):
+    demo = _DEMO_DOC.get(str(name).lower())
+
+    if demo:
+        return {"confidence": 0.9, "quality": "good", "issues": [], "engine": "", "reg_no": "",
+                "note": "Sample result, not a real check.", **demo}
+
     number = int(hashlib.md5(doc_bytes).hexdigest(), 16)
     usable = [t for t in types if t != "Select Type"]
     return {
@@ -732,7 +820,7 @@ def _mock_document(doc_bytes, types):
 def analyze_document(doc, types):
     """doc: {bytes, is_image}. -> {doc_type, confidence, quality, issues, chassis, engine, reg_no, note}"""
     if provider() == "mock":
-        raw = _mock_document(doc["bytes"], types)
+        raw = _mock_document(doc["bytes"], types, doc.get("name", ""))
     else:
         picture = _page_image(doc["bytes"], bool(doc.get("is_image")))
         raw = _chat([
@@ -742,15 +830,27 @@ def analyze_document(doc, types):
         ])
 
     doc_type = raw.get("doc_type") if raw.get("doc_type") in types and raw.get("doc_type") != "Select Type" else "Select Type"
+    chassis = str(raw.get("chassis") or "").strip().upper()
+    engine = str(raw.get("engine") or "").strip().upper()
+
+    # don't rely on the model to self-classify this correctly: if it actually read BOTH a
+    # chassis number and an engine number off the same document, this is a manufacturer's
+    # VIN/ID plate, full stop -- override whatever doc_type it guessed, every time.
+    if chassis and engine and "VIN Plate" in types:
+        doc_type = "VIN Plate"
+
     result = _clean({"part": "x", "confidence": raw.get("confidence"), "quality": raw.get("quality"),
                      "issues": [], "note": raw.get("note")}, ["x"])
     result.pop("part"); result.pop("damage")
     result.update({
         "kind": "document", "doc_type": doc_type,
         "issues": [str(i).lower() for i in (raw.get("issues") or [])][:4],
-        "chassis": str(raw.get("chassis") or "").strip().upper(),
-        "engine": str(raw.get("engine") or "").strip().upper(),
+        "chassis": chassis,
+        "engine": engine,
         "reg_no": str(raw.get("reg_no") or "").strip().upper(),
+        # which of chassis/engine/reg_no the AI itself flagged as not fully sure about
+        # (rust, glare, blur, damage, out of frame) -- still given its best-effort value above
+        "unsure": [f for f in (raw.get("unsure") or []) if f in ("chassis", "engine", "reg_no")],
     })
     return result
 
@@ -1405,14 +1505,17 @@ def _write_overall(state):
         {"role": "system", "content": (
             "You write the final overall remarks of a used-vehicle inspection report that the client "
             "will read. Write one professional paragraph of 3 to 5 sentences, no bullet points: start "
-            "with the overall condition, then the main positives, then the notable defects, then a "
-            "brief closing line on suitability. Use ONLY the information given. Every recorded defect "
-            "that matters must be reflected, and if defects are recorded do not call the vehicle "
-            "defect-free. If some areas could not be assessed, say so in one short clause. Never invent, "
-            "never mention AI, photos or staff, never mention prices. "
+            "with the overall condition, then the main positives, then the notable defects (damages, "
+            "scratches, dents, missing or broken parts), then a brief closing line on suitability. Use "
+            "ONLY the information given. Every recorded defect that matters must be reflected, and if "
+            "defects are recorded do not call the vehicle defect-free. If some areas could not be "
+            "assessed, say so in one short clause. This remark is strictly about the vehicle's physical "
+            "condition: never state or restate the make, model, variant, odometer/mileage reading, fuel "
+            "type or any other identifying/specification detail, even if such details appear in the "
+            "material given to you \u2014 that information belongs elsewhere in the report, not here. "
+            "Never invent, never mention AI, photos or staff, never mention prices. "
             'Answer ONLY with a JSON object: {"remark": "..."}.')},
         {"role": "user", "content": (
-            f"Vehicle: {state['vehicle'] or 'not stated'}\n"
             f"Overall condition chosen by the inspector: {state['overall_condition'] or 'not stated'}\n"
             f"Section remarks:\n{notes or '- none'}\nDefects recorded by the inspector:\n{defect_lines}\n"
             f"Concerns seen in the photographs:\n{concerns}\nNot assessed:\n{limits}")},

@@ -290,6 +290,114 @@ def get_photo(photo_id):
     )
 
 
+def ai_document_readout(photo_id):
+    """Every number the AI read off THIS exact photo/document -- chassis, engine,
+    registration/VIN plate, odometer -- whatever applies to it, always shown with
+    its best-effort reading. Flags it yellow if the AI itself wasn't fully sure
+    (rust/glare/blur/angle) or if the form currently shows something different --
+    so it can all be verified right inside the zoom popup, with no need to close
+    it and open the form to check."""
+    ai_results = st.session_state.get("ai_results", {})
+    raw_id = photo_id[4:] if str(photo_id).startswith(("pdf:", "doc:")) else photo_id
+
+    # a photo/document can move between the Photos and Documents tabs (sort_media()),
+    # which changes which key form its AI result is stored under -- try every
+    # reasonable form instead of assuming exactly one, so this never silently
+    # goes blank just because of a prefix mismatch.
+    result = None
+    for key in (f"doc:{raw_id}", raw_id, photo_id):
+        if key in ai_results:
+            result = ai_results[key]
+            break
+
+    if not result:
+        return None  # this photo/document hasn't been AI-checked at all -- show nothing
+
+    is_document = "doc_type" in result
+    unsure = set(result.get("unsure") or [])
+
+    # a document (chassis/engine/VIN plate/RC...) reads these; a vehicle photo instead
+    # reads its own number plate and, if visible, the odometer
+    fields = (
+        ("Chassis Number", "chassis", "Documentation_Chassis Number"),
+        ("Engine Number", "engine", "Documentation_Engine Number"),
+        ("Registration Number", "reg_no", "Basic Vehicle Detail_Reg. No"),
+    ) if is_document else (
+        ("Registration Number", "plate_text", "Basic Vehicle Detail_Reg. No"),
+        ("Odometer Reading", "odometer", "Basic Vehicle Detail_Odometer Reading"),
+    )
+
+    normalize = lambda s: "".join(str(s).split()).upper()
+    rows = []
+    for label, result_key, field_key in fields:
+        value = str(result.get(result_key) or "").strip()
+        if not value or value == "0":
+            continue
+        current = st.session_state.get(field_key)
+        # compare ignoring spaces/case -- different documents' OCR can format the
+        # same number with or without a space and still be identical
+        rows.append({
+            "label": label,
+            "value": value,
+            "uncertain": result_key in unsure,
+            "mismatch": bool(current) and normalize(current) != normalize(value),
+            "current": current,
+        })
+
+    if rows:
+        return {"rows": rows}
+
+    # it WAS checked, but came back with no readable number of its own -- only worth
+    # saying so for a document where we'd expect one (not every RC/Insurance/photo
+    # that never had a chassis or engine number to read in the first place)
+    if is_document and result.get("doc_type") in ("Chassis Number", "Engine Number", "VIN Plate"):
+        return {"unreadable": True}
+
+    return None
+
+
+def render_ai_readout(photo_id):
+    """Small banner above the image: every number the AI read off this photo/document."""
+    info = ai_document_readout(photo_id)
+    if not info:
+        return
+
+    if info.get("unreadable"):
+        st.markdown(
+            '<div class="editor-readout">'
+            '<span class="editor-readout-warn">'
+            "⚠ The AI could not read a number off this photo"
+            "</span></div>",
+            unsafe_allow_html=True
+        )
+        return
+
+    parts = []
+    for row in info["rows"]:
+        parts.append(
+            '<span class="editor-readout-item">'
+            f'<span class="editor-readout-label">{html.escape(row["label"])}</span>'
+            f'<span class="editor-readout-value">{html.escape(row["value"])}</span>'
+            '</span>'
+        )
+        # a mismatch against the form takes priority to show over a plain "not fully
+        # sure" note -- both are real, but showing one yellow line at a time reads cleaner
+        if row["mismatch"]:
+            parts.append(
+                '<span class="editor-readout-warn">⚠ Form currently shows "'
+                f'{html.escape(str(row["current"]))}"</span>'
+            )
+        elif row["uncertain"]:
+            parts.append(
+                '<span class="editor-readout-warn">⚠ AI is not fully sure -- verify by eye</span>'
+            )
+
+    st.markdown(
+        '<div class="editor-readout">' + "".join(parts) + '</div>',
+        unsafe_allow_html=True
+    )
+
+
 def update_photo_image(photo, image):
     photo["image_bytes"] = image_to_bytes(image)
     photo["thumb"] = make_thumbnail(image)
@@ -635,6 +743,8 @@ def edit_pdf_panel(photo_id, doc):
             # Full-width page (scroll down inside the area for long pages).
             page_image = pdf_page_image(doc["bytes"], page, fit_width=1500)
 
+            render_ai_readout(photo_id)
+
             st.markdown(
                 f"""
                 <div class="editor-image-area pdf-area">
@@ -794,6 +904,8 @@ def edit_photo_panel(photo_id):
                 st.session_state[f"crop_result_{photo_id}"] = crop_result
 
         else:
+
+            render_ai_readout(photo_id)
 
             st.markdown(
                 f"""
@@ -1033,6 +1145,18 @@ def render_field(field, category):
     elif field_type == "textarea":
         st.text_area(shown, height=75, key=key, disabled=locked)
 
+    # ---- TEMPORARY DEBUG: delete this block once the reset bug is found ----
+    # Shows, right under the field, what is actually held in the live widget
+    # state vs. the durable backing store, so a reset is visible immediately
+    # instead of needing logs or screenshots after the fact. Hidden from
+    # everyone by default -- add  &debug=1  to the page's URL to see it.
+    if get_param("debug", "") == "1":
+        st.caption(
+            f"🐞 debug — live: {st.session_state.get(key)!r} | "
+            f"saved copy: {st.session_state.form_store.get(key)!r}"
+        )
+    # ---- end temporary debug ----
+
     suggestion = st.session_state.get("ai_form", {}).get(key)
 
     # a plate that differs from the Reg. No is reported once, in the alert at the top of the form
@@ -1185,8 +1309,14 @@ def apply_rules():
             key = f"{category}_{label}"
 
             if rule["locked"] and is_exec:
-                ss[key] = value
-                store[key] = value
+                # Only set the locked default the first time this field is
+                # seen. Without this guard, apply_rules() runs on every
+                # single rerun (including the one triggered by clicking
+                # Approve) and would silently stomp a real, already-filled
+                # value back to the rule's default every time.
+                if key not in store and key not in ss:
+                    ss[key] = value
+                    store[key] = value
             elif key not in store and key not in ss:
                 ss[key] = value
 
@@ -1755,9 +1885,12 @@ def run_ai_fill():
     for document in ss.documents:
         read = ss.get("ai_results", {}).get(f"doc:{document['id']}")
 
-        if not read or read["quality"] == "poor":
+        if not read:
             continue
 
+        # Fill it even on a "poor" quality read (yellow alert): a guess the
+        # executive can check beats leaving the field empty. Kept at 0.75 (same
+        # as a "not good" read) so it still clears the default 70% fill bar.
         sure = 0.9 if read["quality"] == "good" else 0.75
 
         for key, value in (
@@ -1786,7 +1919,7 @@ def run_ai_fill():
 
     for document in ss.documents:
         read = ss.get("ai_results", {}).get(f"doc:{document['id']}")
-        if read and read["quality"] != "poor":
+        if read:
             for label, category, value in (
                 ("Chassis Number", "Documentation", read.get("chassis")),
                 ("Engine Number", "Documentation", read.get("engine")),
@@ -2083,6 +2216,11 @@ def approval_problems(remarks):
 def set_decision(status):
     """Validate, update the status, and save everything to the database."""
 
+    # This runs as an on_click callback, which fires before this rerun's
+    # own sync_form_state() has had a chance to run. Re-sync here first so
+    # collect_form() below can never read a stale/half-updated form_store.
+    sync_form_state()
+
     ss = st.session_state
     ss["decision_message"] = ("", "")
 
@@ -2272,6 +2410,11 @@ def fetch_vahan():
 
 
 def finish_inspection():
+    # Persist to the database before collapsing the last open category.
+    # Every other category transition (Next/Previous/toggle) autosaves;
+    # Finish Inspection was the one place that didn't, leaving the last
+    # category's edits resting only in memory until Draft/Approve.
+    db.autosave_form(CASE_KEY, collect_form())
     st.session_state.active_category = None
     st.session_state.inspection_finished = True
     st.session_state["show_gaps"] = True

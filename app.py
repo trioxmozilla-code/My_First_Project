@@ -3,14 +3,13 @@ import math
 import os
 import time
 
-
-
+# Keys and settings can be kept in a ".env" file next to app.py (one "NAME=value" per line)
+# instead of exporting them in the terminal every time. Safe if the file is missing.
 try:
     from dotenv import load_dotenv
     load_dotenv()
 except ImportError:
     pass
-
 
 from datetime import date, datetime, timedelta
 from functools import partial
@@ -24,7 +23,7 @@ import pandas as pd
 import streamlit as st
 from PIL import Image, ImageOps
 
-from components import ai, auth, db, monitor, rules
+from components import accuracy, ai, auth, db, monitor, rules
 from components import login_ui
 from components.idle import idle_watch
 from components.form_schema import CATEGORIES, DOCUMENT_TAGS, DOCUMENT_TYPES, VEHICLE_PARTS
@@ -322,40 +321,110 @@ MANAGER_NAMES = sorted(
 
 with st.sidebar:
 
-    st.title("INSPECTION QC")
-    st.caption("Vehicle Quality Control Portal")
+    with st.container(key="sidebar_expanded"):
 
-    st.divider()
+        with st.container(key="sidebar_brand"):
+            st.markdown(
+                '<div class="sb-brand">'
+                '<div class="sb-brand-icon">'
+                '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" '
+                'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+                '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>'
+                '</svg></div>'
+                '<div class="sb-brand-text"><div class="sb-brand-title">Inspection QC</div>'
+                '<div class="sb-brand-sub">Vehicle Quality Control</div></div>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
 
-    _role = current_user()[1]
+        _role = current_user()[1]
 
-    if _role == "TPA":
-        _pages = ["TPA Upload", "My Submissions", "Settings"]
-    else:
-        _pages = (
-            ["Dashboard", "Dealer QC List", "QC Reports", "QC TAT"]
-            + (["Monitoring"] if auth.is_manager(_role) else [])
-            + (["TPA Upload"] if auth.is_manager(_role) else [])
-            + (["Workspace Rules"] if auth.is_manager(_role) else [])
-            + (["AI Training"] if auth.is_manager(_role) else [])
-            + (["Control Panel"] if _role == "Admin" else [])
-            + ["Settings"]
-        )
+        # The nav list itself is the one part of the sidebar allowed to scroll --
+        # wrapped in its own keyed container so it can flex to fill whatever
+        # space is left between the brand row and the footer, and scroll
+        # internally on a role with many items (Admin) instead of pushing the
+        # footer (and its copyright line) off the bottom of the screen.
+        with st.container(key="sidebar_nav"):
 
-    if st.session_state.get("selected_page") not in _pages:
-        st.session_state["selected_page"] = _pages[0]
+            if _role == "TPA":
+                _pages = ["TPA Upload", "My Submissions", "Settings"]
 
-    selected_page = st.radio(
-        "Navigation",
-        _pages,
-        key="selected_page",
-        label_visibility="collapsed"
-    )
+                if st.session_state.get("selected_page") not in _pages:
+                    st.session_state["selected_page"] = _pages[0]
 
-    st.divider()
+                selected_page = st.radio(
+                    "Navigation",
+                    _pages,
+                    key="selected_page",
+                    label_visibility="collapsed",
+                )
 
-    st.caption("Inspection QC Portal")
-    st.caption(login_ui.COPYRIGHT)
+            else:
+                # Grouped sidebar: a page only appears in a group when the role can
+                # open it (same visibility rules as before -- an Executive sees only
+                # Dashboard / Dealer QC List / QC TAT / Settings; a Manager/Admin sees
+                # everything). Empty groups are dropped entirely.
+                _is_mgr = auth.is_manager(_role)
+                _is_admin = _role == "Admin"
+
+                # Material Symbols (outline icon font Streamlit ships natively)
+                # instead of emoji, so every icon shares one consistent line weight.
+                GROUPS = [
+                    ("Overview", [("Dashboard", ":material/dashboard:")]),
+                    ("Quality control", [
+                        ("Dealer QC List", ":material/assignment:"),
+                        ("QC Reports", ":material/description:") if _is_mgr else None,
+                        ("QC TAT", ":material/schedule:"),
+                    ]),
+                    ("AI and data", [
+                        ("Monitoring", ":material/monitoring:") if _is_mgr else None,
+                        ("AI Accuracy", ":material/track_changes:") if _is_mgr else None,
+                        ("AI Training", ":material/psychology:") if _is_mgr else None,
+                        ("TPA Upload", ":material/upload:") if _is_mgr else None,
+                    ]),
+                    ("Administration", [
+                        ("Workspace Rules", ":material/verified_user:") if _is_mgr else None,
+                        ("Control Panel", ":material/tune:") if _is_admin else None,
+                        ("Settings", ":material/settings:"),
+                    ]),
+                ]
+                GROUPS = [(name, [item for item in items if item]) for name, items in GROUPS]
+                GROUPS = [(name, items) for name, items in GROUPS if items]
+
+                _pages = [label for _, items in GROUPS for label, _icon in items]
+
+                if st.session_state.get("selected_page") not in _pages:
+                    st.session_state["selected_page"] = _pages[0]
+
+                current = st.session_state["selected_page"]
+
+                def _slug(text):
+                    return "".join(ch if ch.isalnum() else "_" for ch in text.lower())
+
+                def _nav_row(label, icon):
+                    is_active = current == label
+                    key = f"navbtn_{_slug(label)}" + ("_active" if is_active else "")
+                    if st.button(label, key=key, icon=icon, width="stretch"):
+                        st.session_state["selected_page"] = label
+                        st.rerun()
+
+                for _name, _items in GROUPS:
+                    st.markdown(f'<div class="sb-group-label">{_name}</div>', unsafe_allow_html=True)
+                    for _label, _icon in _items:
+                        _nav_row(_label, _icon)
+
+                selected_page = st.session_state["selected_page"]
+
+        with st.container(key="sidebar_footer"):
+            _initial = (current_user()[0] or "?")[:1].upper()
+            st.markdown(
+                f'<div class="sb-footer">'
+                f'<div class="sb-footer-avatar">{_initial}</div>'
+                f'<div class="sb-footer-text"><div class="sb-footer-role">{_role}</div>'
+                f'<div class="sb-footer-copy">Inspection QC Portal<br>{login_ui.COPYRIGHT}</div></div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
 
 
 
@@ -1434,10 +1503,25 @@ def show_vehicle_queue(tab_key, heading, records):
 
 if selected_page == "Dashboard":
 
-    st.title("Dashboard")
-    st.caption("Overview of vehicle QC activities")
-
     today = date.today()
+
+    st.markdown(
+        '<div class="dash-header">'
+        '<div class="dash-header-left">'
+        '<div class="dash-header-icon">'
+        '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" '
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+        '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/>'
+        '<rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'
+        '</svg></div>'
+        '<div><div class="dash-header-title">Dashboard</div>'
+        '<div class="dash-subtitle">Overview of vehicle QC activities</div></div>'
+        '</div>'
+        f'<div class="dash-header-date">📅 {today.strftime("%A, %d %b %Y")}</div>'
+        '</div>'
+        '<div class="dash-header-divider"></div>',
+        unsafe_allow_html=True
+    )
 
     total_qc = len(vehicles)
 
@@ -1469,6 +1553,51 @@ if selected_page == "Dashboard":
     ]
 
     stat_cards(cards)
+
+    # ---- same 4 metrics, split out by business type (Repo / Retail) ----
+    # purely additive: the combined cards above are untouched.
+    def business_cards(label_prefix, subset):
+        sub_total = len(subset)
+        sub_assigned = sum(1 for v in subset if v["last_assignee"])
+        sub_unassigned = sub_total - sub_assigned
+        sub_approved_today = sum(
+            1 for v in subset
+            if v["qc_status"] == "Approved" and v["request_date"].date() == today
+        )
+
+        def sub_share(part):
+            return f"{round(part * 100 / sub_total)}% of {label_prefix} QC" if sub_total else "No QC yet"
+
+        return [
+            ("blue", f"{label_prefix} QC Listed", sub_total, f"All {label_prefix} vehicles",
+             '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'),
+            ("green", f"{label_prefix} Assigned", sub_assigned, sub_share(sub_assigned),
+             '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/>'
+             '<path d="M16.5 11l2 2 3.5-4"/>'),
+            ("orange", f"{label_prefix} Unassigned", sub_unassigned,
+             "Waiting for an executive" if sub_unassigned else "Everything is assigned",
+             '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+            ("purple", f"{label_prefix} Approved Today", sub_approved_today, "Final decision: Approved",
+             '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>'),
+        ]
+
+    st.markdown(
+        '<div class="dash-section"><span class="dash-section-title">By Business Type</span>'
+        '<span class="dash-section-line"></span></div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<span class="dash-group-label dash-group-repo">Repo</span>',
+        unsafe_allow_html=True
+    )
+    stat_cards(business_cards("Repo", [v for v in vehicles if v["business_type"] == "B2B-Repo"]))
+
+    st.markdown(
+        '<span class="dash-group-label dash-group-retail">Retail</span>',
+        unsafe_allow_html=True
+    )
+    stat_cards(business_cards("Retail", [v for v in vehicles if v["business_type"] == "B2B-Retail"]))
 
 
 # ==================================================
@@ -2046,6 +2175,55 @@ elif selected_page == "QC TAT":
         "it counts as Hold (Approved goes down by one), and if it is approved again it counts as Approved. "
         "TAT is the time from opening the vehicle to the decision."
     )
+
+
+elif selected_page == "AI Accuracy" and auth.is_manager(current_user()[1]):
+
+    st.title("AI Accuracy")
+    st.caption(
+        "How often the AI's own suggestion matched what the case was finally recorded as, "
+        "measured only from decided cases (Approved, Hold or Rejected). Internal only: "
+        "this never appears in the client report."
+    )
+
+    _a = accuracy.compute()
+
+    if not _a["cases_with_data"]:
+        st.info(
+            "No decided case has AI results saved yet. Run \"Check all images with AI\" on a few "
+            "real cases and take them to a decision (Approve, Hold or Reject), then come back here."
+        )
+    else:
+        st.caption(f"Based on {_a['cases_with_data']} decided case(s) out of {_a['cases_total']} total.")
+
+        stat_cards([
+            ("purple", "Part tagging", f"{_a['part_pct']}%" if _a["part_pct"] is not None else "-",
+             f"{_a['part_kept']} of {_a['part_total']} confident tags kept as-is",
+             '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>'),
+            ("blue", "Other form fields", f"{_a['other_field_pct']}%" if _a["other_field_pct"] is not None else "-",
+             f"{_a['other_field_kept']} of {_a['other_field_total']} AI-filled fields kept",
+             '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>'),
+        ])
+
+        if _a["fields"]:
+            st.subheader("Numbers the AI reads from documents")
+            st.dataframe(pd.DataFrame(_a["fields"]), hide_index=True, width="stretch")
+        else:
+            st.caption("No decided case has a chassis, engine or registration number read by the AI yet.")
+
+        st.subheader("Where the AI's part tag was changed most")
+
+        if _a["top_confusions"]:
+            st.dataframe(pd.DataFrame(_a["top_confusions"]), hide_index=True, width="stretch")
+        else:
+            st.caption("Every confident part tag was kept as-is. Nothing to show yet.")
+
+        st.caption(
+            "\"Kept\" means the final answer still matches the AI's first suggestion, not that it was "
+            "definitely correct — a tag nobody looked at closely also counts as kept. Use this as a "
+            "direction, and tell Claude about any case where you know the AI was wrong so the examples "
+            "can be used to improve it."
+        )
 
 
 elif selected_page == "Monitoring" and auth.is_manager(current_user()[1]):

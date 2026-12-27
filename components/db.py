@@ -16,6 +16,39 @@ from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "qc.db"
 
+# ---------------------------------------------------------
+# TEMPORARY DEBUG LOGGING -- safe to delete once the
+# "Basic Vehicle Detail resets on Approve" bug is found and fixed.
+# Writes one line to data/save_debug.log every time a save happens,
+# showing exactly what was about to be written for a handful of
+# fields we're chasing. It never raises (wrapped in try/except) so it
+# cannot break the app even if something about it goes wrong.
+# ---------------------------------------------------------
+_DEBUG_LOG = Path(__file__).resolve().parent.parent / "data" / "save_debug.log"
+_WATCH_KEYS = (
+    "Basic Vehicle Detail_Make",
+    "Basic Vehicle Detail_Model",
+    "Basic Vehicle Detail_Odometer Reading",
+    "Documentation_Chassis Number",
+    "Documentation_Engine Number",
+)
+
+
+def _debug_log(where, case_key, incoming_form, merged_form):
+    try:
+        _DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
+        lines = [f"--- {datetime.now().strftime('%d-%m-%Y %I:%M:%S %p')}  {where}  case={case_key} ---"]
+        for k in _WATCH_KEYS:
+            in_new = k in incoming_form
+            lines.append(
+                f"  {k}: incoming={'PRESENT value=' + repr(incoming_form.get(k)) if in_new else 'ABSENT'}"
+                f"   ->  after merge={merged_form.get(k)!r}"
+            )
+        with open(_DEBUG_LOG, "a", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+    except Exception:
+        pass
+
 # Statuses that move a vehicle to another queue in the portal.
 FINAL_STATUSES = ("Hold", "Approved", "Rejected")
 
@@ -308,13 +341,25 @@ def save_media(case_key, reg_no, photos, videos, documents):
 
 def autosave_form(case_key, form):
     """Keep what has been typed so far, without touching the status or history.
-    Only for a case that already exists in the database."""
+    Only for a case that already exists in the database.
+
+    Merges onto whatever is already saved instead of replacing it outright.
+    If the caller's "form" dict is ever missing a field (a timing hiccup, a
+    closed category, anything), this guarantees that field's last known good
+    value is kept rather than silently wiped from the database."""
     _ensure_schema()
 
     with _connect() as conn:
+        existing = conn.execute(
+            "SELECT form_json FROM inspections WHERE case_key = ?", (case_key,)
+        ).fetchone()
+        merged = json.loads(existing["form_json"] or "{}", object_hook=_decode) if existing else {}
+        merged.update(form)
+        _debug_log("autosave_form", case_key, form, merged)
+
         conn.execute(
             "UPDATE inspections SET form_json = ? WHERE case_key = ?",
-            (json.dumps(form, default=_encode), case_key),
+            (json.dumps(merged, default=_encode), case_key),
         )
 
 
@@ -330,12 +375,23 @@ def save_case(
     remarks="",
     updated_at=None,
 ):
-    """Save the whole inspection (form, media, status) and log the status."""
+    """Save the whole inspection (form, media, status) and log the status.
+
+    The form is merged onto whatever is already saved for this case, not
+    replaced outright -- so a save that (for whatever reason) is missing a
+    field can never erase that field's last known good value."""
     _ensure_schema()
 
     updated_at = updated_at or datetime.now().strftime("%d-%m-%Y %I:%M %p")
 
     with _connect() as conn:
+
+        existing = conn.execute(
+            "SELECT form_json FROM inspections WHERE case_key = ?", (case_key,)
+        ).fetchone()
+        merged = json.loads(existing["form_json"] or "{}", object_hook=_decode) if existing else {}
+        merged.update(form)
+        _debug_log(f"save_case(status={status!r})", case_key, form, merged)
 
         conn.execute(
             """
@@ -353,7 +409,7 @@ def save_case(
                 case_key,
                 reg_no,
                 status,
-                json.dumps(form, default=_encode),
+                json.dumps(merged, default=_encode),
                 by_user,
                 updated_at,
             ),
@@ -842,6 +898,30 @@ def save_photo_ai(case_key, results):
             "INSERT OR REPLACE INTO photo_ai VALUES (?, ?, ?, ?)",
             [(case_key, pid, json.dumps(res), stamp) for pid, res in results.items()],
         )
+
+
+def get_photo_tags(case_key):
+    """{photo_id: tag} for a case, without loading the image bytes."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT photo_id, tag FROM photos WHERE case_key = ?", (case_key,)
+        ).fetchall()
+
+    return {row["photo_id"]: row["tag"] for row in rows}
+
+
+def get_form(case_key):
+    """The saved form answers for a case, decoded (dates included), without the media."""
+    _ensure_schema()
+
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT form_json FROM inspections WHERE case_key = ?", (case_key,)
+        ).fetchone()
+
+    return json.loads(row["form_json"] or "{}", object_hook=_decode) if row else {}
 
 
 def get_photo_ai(case_key):

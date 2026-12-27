@@ -22,7 +22,7 @@ h1, h2, h3 {
 }
 
 section[data-testid="stSidebar"] {
-    background-color: #f8fafc;
+    background-color: #fbfcfe;
     border-right: 1px solid #e2e8f0;
 }
 
@@ -30,6 +30,315 @@ section[data-testid="stSidebar"] {
 [data-testid="stSidebarNav"],
 [data-testid="stSidebarNavSeparator"] {
     display: none !important;
+}
+
+/* =========================================================
+   SIDEBAR -- plain, light, no colour accents or icons. Everything here
+   is sized to fit one normal laptop screen WITHOUT an inner scrollbar:
+   the whole stack (brand + nav + footer) is pinned to exactly 100vh via
+   flex, and every row/gap/padding below is kept small on purpose -- this
+   is the thing to shrink further first if a future item is added and it
+   stops fitting again.
+========================================================= */
+
+/* The sidebar's content area: capped at one screen tall, and the WHOLE
+   stack (brand + nav + footer) scrolls together as one simple block when
+   there's more content than fits (e.g. Admin, with every group visible).
+   Earlier this tried to pin the footer in place and only scroll the nav
+   list in between via nested flex -- that depends on exact DOM nesting
+   assumptions that didn't hold up (Administration/the footer ended up
+   unreachable even at the end of the scrollbar). A single, ordinary
+   scrolling block has no such assumption: scrolling to the bottom always
+   reaches the last thing in it, guaranteed. */
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
+    height: 100vh !important;
+    max-height: 100vh !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding-top: 0.4rem !important;
+    padding-bottom: 0.8rem !important;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]::-webkit-scrollbar {
+    width: 5px;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"]::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 8px;
+}
+
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: 0.6rem !important;
+}
+
+/* a little extra breathing room specifically between the brand block and
+   the nav list below it -- with the nav's own internal gap now correctly
+   zeroed (see above), the general 0.6rem gap between brand/nav/footer on
+   its own read as too tight right under the brand subtitle. */
+.st-key-sidebar_brand {
+    margin-bottom: 6px !important;
+}
+
+section[data-testid="stSidebar"] hr {
+    margin: 10px 0 !important;
+    border-color: #e2e8f0 !important;
+}
+
+/* Streamlit wraps a keyed st.container in its own card (white background,
+   border, padding) by default -- strip that back off so the brand/footer
+   blocks sit flush on the sidebar instead of a leftover boxed card. */
+.st-key-sidebar_brand,
+.st-key-sidebar_brand > div,
+.st-key-sidebar_brand [data-testid="stVerticalBlockBorderWrapper"],
+.st-key-sidebar_nav,
+.st-key-sidebar_nav > div,
+.st-key-sidebar_nav [data-testid="stVerticalBlockBorderWrapper"],
+.st-key-sidebar_footer,
+.st-key-sidebar_footer > div,
+.st-key-sidebar_footer [data-testid="stVerticalBlockBorderWrapper"] {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+
+/* ---- brand block: orange icon badge + title ---- */
+.sb-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sb-brand-icon {
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: #ea580c;
+    color: #ffffff;
+}
+
+.sb-brand-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #1e293b;
+    letter-spacing: .01em;
+    line-height: 1.25;
+}
+
+.sb-brand-sub {
+    font-size: 11.5px;
+    color: #94a3b8;
+    line-height: 1.3;
+    margin-top: 1px;
+}
+
+/* ---- navigation list ---- */
+section[data-testid="stSidebar"] div[data-testid="stRadio"] > div {
+    gap: 1px !important;
+}
+
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label {
+    padding: 7px 10px !important;
+    margin: 0 !important;
+    border-radius: 7px !important;
+    min-height: 0 !important;
+    color: #475569 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    /* colour the small native dot grey/dark instead of the browser's blue,
+       rather than fighting Streamlit's internal markup to hide it */
+    accent-color: #475569;
+}
+
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label p {
+    font-size: 13.5px !important;
+    font-weight: 400 !important;
+}
+
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label:hover {
+    background: #f1f5f9 !important;
+}
+
+/* a just-clicked radio keeps the browser's own blue focus ring by default --
+   strip it everywhere so only our own styling below shows */
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label,
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label *,
+section[data-testid="stSidebar"] div[data-testid="stRadio"] input {
+    outline: none !important;
+}
+
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label:focus,
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label:focus-within,
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label:focus-visible {
+    box-shadow: none !important;
+}
+
+/* give the nav list its own breathing room from the title above it,
+   instead of relying only on the parent's general gap */
+section[data-testid="stSidebar"] div[data-testid="stRadio"] {
+    margin-top: 10px !important;
+}
+
+/* active page: plain grey fill, bold text, left accent bar in the same
+   neutral ink colour as the headings -- no blue, no brand colour. Comes
+   after the focus-reset rules above so it wins when a row is both the
+   checked page AND still holds focus from being just clicked. */
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label:has(input:checked) {
+    background: #eef1f5 !important;
+    box-shadow: inset 3px 0 0 #334155 !important;
+    accent-color: #334155;
+}
+
+section[data-testid="stSidebar"] div[data-testid="stRadio"] label:has(input:checked) p {
+    color: #1e293b !important;
+    font-weight: 700 !important;
+}
+
+/* ---- grouped nav (non-TPA roles): a plain uppercase label per group
+   ("Overview" / "Quality control" / "AI and data" / "Administration"),
+   each page below it a plain st.button with its own emoji icon -- simple
+   and reliable, no fighting Streamlit's internal radio markup. ---- */
+
+.sb-group-label {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    color: #94a3b8;
+    padding: 14px 10px 4px;
+}
+
+/* Streamlit puts a baked-in "margin-bottom: -16px" on every markdown
+   element's container (meant to remove extra space under a plain line of
+   text) -- that collapses OUR group-label's container down to less than
+   its own padded height, so the label visually paints down over the
+   button below it instead of just sitting above it. This is the actual,
+   verified (checked directly against the real rendered DOM) cause of the
+   "Overview" label looking like it overlaps the Dashboard button. Cancel
+   that negative margin specifically where it wraps a group label. */
+.st-key-sidebar_nav [data-testid="stMarkdownContainer"]:has(.sb-group-label) {
+    margin-bottom: 0 !important;
+}
+
+/* zero the flex gap BETWEEN nav rows/group-labels. The nav container
+   (.st-key-sidebar_nav) IS itself the flex block that carries this gap --
+   verified directly against the real rendered DOM (Streamlit puts both the
+   "stVerticalBlock" testid and the "st-key-sidebar_nav" class on the exact
+   same element) -- so this has to target that element itself, not a
+   descendant of it (the previous version did, and so never matched
+   anything, which is why the gap stayed at the default 0.6rem no matter
+   what). Needs the extra "section[...stSidebar]" prefix to out-rank the
+   general ".6rem gap on every sidebar block" rule above it on specificity. */
+section[data-testid="stSidebar"] .st-key-sidebar_nav {
+    gap: 0 !important;
+}
+
+/* Belt-and-suspenders: if the big gaps are actually coming from a per-row
+   margin Streamlit puts on each element (rather than, or in addition to,
+   the flex "gap" above), zero that too -- this is what was actually making
+   every row (group labels and buttons alike) sit ~30-40px apart instead of
+   a tight list, even with "gap: 0" set above. */
+.st-key-sidebar_nav [data-testid="stElementContainer"] {
+    margin: 0 !important;
+}
+
+.st-key-sidebar_nav div[data-testid="stButton"] {
+    margin: 0 !important;
+}
+
+/* every nav button: flush list row, no border or card look by default */
+[class*="st-key-navbtn_"] button {
+    width: 100% !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    background: transparent !important;
+    border: 1.5px solid transparent !important;
+    box-shadow: none !important;
+    outline: none !important;
+    border-radius: 11px !important;
+    min-height: 0 !important;
+    padding: 9px 12px !important;
+    margin: 2px 0 !important;
+    gap: 11px !important;
+}
+
+[class*="st-key-navbtn_"] button:hover {
+    background: #f1f5f9 !important;
+}
+
+[class*="st-key-navbtn_"] button p {
+    font-size: 14px !important;
+    font-weight: 400 !important;
+    color: #334155 !important;
+}
+
+[class*="st-key-navbtn_"] button [data-testid="stIconMaterial"] {
+    color: #64748b !important;
+    font-size: 19px !important;
+}
+
+/* active page: soft orange pill -- full border all the way round, not just
+   a left bar, with bold orange text and a matching orange icon */
+[class*="st-key-navbtn_"][class*="_active"] button {
+    background: #fff1e8 !important;
+    border: 1.5px solid #fbbf8c !important;
+}
+
+[class*="st-key-navbtn_"][class*="_active"] button p {
+    color: #c2410c !important;
+    font-weight: 700 !important;
+}
+
+[class*="st-key-navbtn_"][class*="_active"] button [data-testid="stIconMaterial"] {
+    color: #ea580c !important;
+}
+
+/* ---- footer (avatar + role + copyright), pinned to the very bottom ---- */
+.st-key-sidebar_footer {
+    margin-top: 18px !important;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.sb-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sb-footer-avatar {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #fff1e8;
+    border: 1.5px solid #ea580c;
+    color: #c2410c;
+    font-weight: 700;
+    font-size: 13px;
+}
+
+.sb-footer-role {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: #64748b;
+}
+
+.sb-footer-copy {
+    font-size: 10.5px;
+    color: #94a3b8;
+    line-height: 1.4;
+    margin-top: 4px;
 }
 
 
@@ -513,10 +822,47 @@ div[data-testid="stAlert"] {
     overflow: hidden !important;
 }
 
+/* AI readout banner: what the AI read off THIS document (chassis/engine),
+   shown centred above the image so it can be verified without closing the
+   popup. Leaves room for it below by trimming editor-image-area's height;
+   it simply doesn't appear when a photo has no chassis/engine reading. */
+.editor-readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 18px;
+    text-align: center;
+    padding: 6px 10px 10px;
+    font-size: 13px;
+}
+
+.editor-readout-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.editor-readout-label {
+    font-weight: 700;
+    color: #475569;
+}
+
+.editor-readout-value {
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: 0.02em;
+}
+
+.editor-readout-warn {
+    font-weight: 600;
+    color: #b45309;
+}
+
 /* image area = everything right of the toolbar, image centred in it */
 .editor-image-area {
     width: 100%;
-    height: calc(75vh - 56px);
+    height: calc(75vh - 98px);
     overflow: auto;
     background: #f1f5f9;
     border-radius: 10px;
@@ -639,7 +985,7 @@ div[data-testid="stAlert"] {
    The page-arrows / delete-pages bar sits under the area. */
 .editor-image-area.pdf-area {
     display: block;
-    height: calc(75vh - 132px);
+    height: calc(75vh - 174px);
     overflow-y: auto;
     overflow-x: auto;
 }
@@ -966,13 +1312,20 @@ div[data-testid="stAlert"] {
     flex-shrink: 0 !important;
 }
 
-/* ---------- profile menu: fixed, top right corner ---------- */
+/* ---------- profile menu: sits at the top of the main content, right-aligned,
+   and scrolls away with the page like everything else (no longer pinned to the
+   viewport -- that used to overlap page content underneath it while scrolling).
+   width: fit-content + margin-left: auto is used instead of flex/justify-content
+   because it reliably pushes a block-level element to the right of its parent
+   regardless of the parent's own layout mode -- flex/justify-content here ended
+   up doing nothing, leaving it stuck at the left edge instead. */
 .st-key-profile_menu {
-    position: fixed;
-    top: 0.7rem;
-    right: 1.5rem;
-    z-index: 1000;
-    width: auto !important;
+    width: fit-content !important;
+    /* Streamlit's own page content area has built-in right-side padding, so being
+       right-aligned WITHIN it still leaves a visible gap before the true edge of
+       the window -- this negative margin pulls it past that padding, closer to
+       the actual right edge. */
+    margin: 0 -2.5rem 0.5rem auto;
 }
 
 .st-key-profile_menu button {
@@ -1202,6 +1555,124 @@ div[data-testid="stAlert"] {
 .stat-note {
     color: #98a2b3;
     font-size: 12.5px;
+}
+
+/* ---------- dashboard header / subtitle / section header / business-type group labels ---------- */
+.dash-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin: 2px 0 18px;
+}
+
+.dash-header-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.dash-header-icon {
+    flex: 0 0 52px;
+    width: 52px; height: 52px;
+    display: grid;
+    place-items: center;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #5b8def, #2f5bd8);
+    color: #fff;
+    box-shadow: 0 6px 16px rgba(47, 91, 216, .28);
+}
+
+.dash-header-title {
+    font-size: 26px;
+    font-weight: 800;
+    color: #101828;
+    letter-spacing: -.01em;
+    line-height: 1.2;
+}
+
+.dash-subtitle {
+    color: #667085;
+    font-size: 14px;
+    letter-spacing: .01em;
+    margin-top: 2px;
+}
+
+.dash-header-date {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: #f5f7fb;
+    border: 1px solid #e4e9f2;
+    color: #475467;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dash-header-divider {
+    height: 1px;
+    background: linear-gradient(90deg, #e4e9f2, transparent 85%);
+    margin: 0 0 28px;
+}
+
+.dash-section {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 40px 0 20px;
+}
+
+.dash-section::before {
+    content: "";
+    flex: 0 0 4px;
+    width: 4px;
+    height: 22px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #5b8def, #2f5bd8);
+}
+
+.dash-section-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #101828;
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+
+.dash-section-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, #e4e9f2, transparent);
+}
+
+.dash-group-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 16px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    margin: 22px 0 14px;
+}
+
+.dash-group-icon { font-size: 14px; line-height: 1; }
+
+.dash-group-repo {
+    background: #fff3e0;
+    color: #b45409;
+    border: 1px solid #f7d3a8;
+}
+
+.dash-group-retail {
+    background: #eaf0ff;
+    color: #2f5bd8;
+    border: 1px solid #c7d7ff;
 }
 
 /* ---------- AI Insights card ---------- */
