@@ -134,6 +134,38 @@ auth.seed_users(
 )
 auth.ensure_admin()
 
+# ==================================================
+# RECOVERY VIEW
+#
+# Streamlit Cloud's container can reset between deploys, which wipes
+# data/*.db (gitignored on purpose -- it holds password hashes). When that
+# happens, auth.seed_users()/ensure_admin() above silently create brand-new
+# accounts with brand-new random passwords, different from whatever you'd
+# set before. This view lets you see the CURRENT working passwords any time
+# that happens, instead of being locked out. Gated behind a secret set in
+# Streamlit Cloud's own Secrets manager (never committed to git), so nobody
+# else can open it. Visit <your-app-url>/?recover=<your RECOVERY_KEY value>.
+# ==================================================
+_recovery_key = ""
+try:
+    _recovery_key = str(st.secrets.get("RECOVERY_KEY", "")).strip()
+except Exception:
+    _recovery_key = ""
+
+if _recovery_key and st.query_params.get("recover") == _recovery_key:
+    st.title("Recovery: current logins")
+    st.warning(
+        "This lists every one-time password this server has generated since "
+        "its database was last reset. If an account already had its password "
+        "changed through the app, its real current password is NOT shown here "
+        "-- only its original one-time password is."
+    )
+    if auth.INITIAL_LOGINS_FILE.is_file():
+        st.code(auth.INITIAL_LOGINS_FILE.read_text(encoding="utf-8"), language=None)
+    else:
+        st.write("No data/initial_logins.txt on this server yet.")
+    st.stop()
+
 
 def sign_out():
     if "auth_user" in st.session_state:
