@@ -12,6 +12,7 @@ A "case" is one vehicle request, identified by  "<loan_number>::<reg_no>"
 import json
 import os
 import sqlite3
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -102,35 +103,90 @@ class _RemoteCursor:
         return getattr(self._cursor, name)
 
 
+# A fresh libsql.connect() does a real network handshake, so calling it on
+# every single _connect() (as this file does dozens of times per page) is
+# what actually made the deployed app feel slow -- far more than region
+# distance alone. Instead, open the connection to Turso ONCE per server
+# process and reuse it for every call after that. One global lock serializes
+# the actual queries (fine for a small internal team's traffic) and also
+# protects the lazy, one-time creation of the shared connection.
+_remote_conn = None
+_remote_lock = threading.Lock()
+
+
+def _remote_raw_connect(url, token):
+    import libsql_experimental as libsql
+    return libsql.connect(url, auth_token=token)
+
+
+def _get_remote_conn(url, token):
+    global _remote_conn
+    if _remote_conn is None:
+        _remote_conn = _remote_raw_connect(url, token)
+    return _remote_conn
+
+
+def _drop_remote_conn():
+    global _remote_conn
+    _remote_conn = None
+
+
 class _RemoteConnection:
-    """Wraps a libsql connection so the rest of this file can use it exactly
-    like the sqlite3 connection it replaces."""
+    """Wraps the one shared libsql connection so the rest of this file can
+    use it exactly like the sqlite3 connection it replaces."""
 
-    def __init__(self, conn):
-        self._conn = conn
+    def __init__(self, url, token):
+        self._url = url
+        self._token = token
 
-    def execute(self, sql, params=()):
+    def _run_once(self, fn, conn):
         try:
-            return _RemoteCursor(self._conn.execute(sql, params))
+            return fn(conn)
         except ValueError as e:
             if "constraint failed" in str(e).lower():
                 raise sqlite3.IntegrityError(str(e)) from e
             raise
 
+    def _call(self, fn):
+        with _remote_lock:
+            conn = _get_remote_conn(self._url, self._token)
+            try:
+                return self._run_once(fn, conn)
+            except sqlite3.IntegrityError:
+                raise
+            except Exception as first_error:
+                # The shared connection may have gone stale (an idle
+                # timeout, a network blip). Drop it and retry once with a
+                # brand new one before giving up and reporting the
+                # ORIGINAL error (clearer than whatever the retry failed
+                # with, if the retry fails too).
+                _drop_remote_conn()
+                try:
+                    conn = _get_remote_conn(self._url, self._token)
+                    return self._run_once(fn, conn)
+                except sqlite3.IntegrityError:
+                    raise
+                except Exception:
+                    _drop_remote_conn()
+                    raise first_error
+
+    def execute(self, sql, params=()):
+        return _RemoteCursor(self._call(lambda c: c.execute(sql, params)))
+
     def executemany(self, sql, seq_of_params):
-        return self._conn.executemany(sql, seq_of_params)
+        return self._call(lambda c: c.executemany(sql, seq_of_params))
 
     def executescript(self, script):
-        return self._conn.executescript(script)
+        return self._call(lambda c: c.executescript(script))
 
     def commit(self):
-        self._conn.commit()
+        self._call(lambda c: c.commit())
 
     def rollback(self):
-        self._conn.rollback()
+        self._call(lambda c: c.rollback())
 
     def close(self):
-        self._conn.close()
+        pass  # the shared connection stays open for the next call/session
 
     def __enter__(self):
         return self
@@ -184,8 +240,7 @@ _ready = False
 def _connect():
     url, token = _turso_config()
     if url and token:
-        import libsql_experimental as libsql
-        return _RemoteConnection(libsql.connect(url, auth_token=token))
+        return _RemoteConnection(url, token)
 
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
