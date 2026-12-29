@@ -10,11 +10,137 @@ A "case" is one vehicle request, identified by  "<loan_number>::<reg_no>"
 """
 
 import json
+import os
 import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 DB_PATH = Path(__file__).resolve().parent.parent / "data" / "qc.db"
+
+# =========================================================
+# OPTIONAL REMOTE DATABASE (Turso)
+#
+# Locally -- and on any deployment where no Turso secrets are set -- nothing
+# changes: _connect() below returns a plain local sqlite3 connection, exactly
+# as before. data/qc.db still lives next to the project.
+#
+# On a deployment that sets TURSO_DATABASE_URL and TURSO_AUTH_TOKEN (as
+# Streamlit secrets, or environment variables), _connect() instead talks to a
+# permanent Turso database over the network. Turso is SQLite-compatible, so
+# almost nothing else in this file needs to change -- just this adapter,
+# which makes a libsql connection behave like a sqlite3 one for everything
+# the rest of this file does: `with conn:` for commit/rollback, row["col"]
+# and dict(row) access on results, and sqlite3.IntegrityError on duplicate
+# keys. This is what makes every account, password and case created on the
+# deployed app survive a reboot or redeploy, instead of resetting every time.
+# =========================================================
+
+def _turso_config():
+    url = os.environ.get("TURSO_DATABASE_URL", "")
+    token = os.environ.get("TURSO_AUTH_TOKEN", "")
+    if not (url and token):
+        try:
+            import streamlit as st
+            url = url or str(st.secrets.get("TURSO_DATABASE_URL", "")).strip()
+            token = token or str(st.secrets.get("TURSO_AUTH_TOKEN", "")).strip()
+        except Exception:
+            pass
+    return url, token
+
+
+class _Row:
+    """Acts like sqlite3.Row (row["col"], row[0], dict(row)) for a plain
+    tuple returned over the libsql/Turso connection."""
+
+    __slots__ = ("_columns", "_values")
+
+    def __init__(self, columns, values):
+        self._columns = columns
+        self._values = values
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        try:
+            return self._values[self._columns.index(key)]
+        except ValueError:
+            raise KeyError(key)
+
+    def keys(self):
+        return list(self._columns)
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def __repr__(self):
+        return f"_Row({dict(zip(self._columns, self._values))})"
+
+
+class _RemoteCursor:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def _row(self, values):
+        if values is None:
+            return None
+        columns = [d[0] for d in (self._cursor.description or [])]
+        return _Row(columns, tuple(values))
+
+    def fetchone(self):
+        return self._row(self._cursor.fetchone())
+
+    def fetchall(self):
+        return [self._row(r) for r in self._cursor.fetchall()]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    def __getattr__(self, name):
+        return getattr(self._cursor, name)
+
+
+class _RemoteConnection:
+    """Wraps a libsql connection so the rest of this file can use it exactly
+    like the sqlite3 connection it replaces."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql, params=()):
+        try:
+            return _RemoteCursor(self._conn.execute(sql, params))
+        except ValueError as e:
+            if "constraint failed" in str(e).lower():
+                raise sqlite3.IntegrityError(str(e)) from e
+            raise
+
+    def executemany(self, sql, seq_of_params):
+        return self._conn.executemany(sql, seq_of_params)
+
+    def executescript(self, script):
+        return self._conn.executescript(script)
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            self.commit()
+        else:
+            self.rollback()
+        return False
 
 # ---------------------------------------------------------
 # TEMPORARY DEBUG LOGGING -- safe to delete once the
@@ -56,6 +182,11 @@ _ready = False
 
 
 def _connect():
+    url, token = _turso_config()
+    if url and token:
+        import libsql_experimental as libsql
+        return _RemoteConnection(libsql.connect(url, auth_token=token))
+
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
@@ -533,7 +664,7 @@ def _ensure_users_table():
         )
 
         # profile columns (older databases do not have them yet)
-        existing = [row[1] for row in conn.execute("PRAGMA table_info(users)")]
+        existing = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
         for column in ("city", "employee_id", "designation"):
             if column not in existing:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT DEFAULT ''")
@@ -688,7 +819,7 @@ def _ensure_tpa_table(conn):
     )
 
     # tables made by the first version have no ce_name column
-    columns = [row[1] for row in conn.execute("PRAGMA table_info(tpa_submissions)")]
+    columns = [row[1] for row in conn.execute("PRAGMA table_info(tpa_submissions)").fetchall()]
     if "ce_name" not in columns:
         conn.execute("ALTER TABLE tpa_submissions ADD COLUMN ce_name TEXT DEFAULT ''")
 
