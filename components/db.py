@@ -238,14 +238,28 @@ _ready = False
 
 
 def _connect():
-    url, token = _turso_config()
-    if url and token:
-        return _RemoteConnection(url, token)
-
+    """Local storage ONLY -- used by everything except login accounts: QC
+    cases, photos/videos/documents, status history, assignments, settings,
+    etc. This resets on a redeploy/reboot, same as it always has (this is
+    not a new limitation -- it's reverting a change that made the whole app
+    too slow, since case photos/videos are too large to move over the
+    network on every page without it feeling sluggish)."""
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _connect_users():
+    """Login accounts ONLY. Small, text-only table -- fast enough in Turso
+    that every account, password and role survives every redeploy/reboot,
+    without the app-wide slowdown that came from also routing photos/videos
+    through the network. Falls back to the same local file as _connect()
+    when no Turso secrets are configured (e.g. local development)."""
+    url, token = _turso_config()
+    if url and token:
+        return _RemoteConnection(url, token)
+    return _connect()
 
 
 def _ensure_schema():
@@ -703,7 +717,7 @@ def get_assignments(case_key):
 def _ensure_users_table():
     _ensure_schema()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -728,7 +742,7 @@ def _ensure_users_table():
 def user_count():
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
@@ -738,7 +752,7 @@ def create_user(username, name, role, password_hash, must_change=True,
     _ensure_users_table()
 
     try:
-        with _connect() as conn:
+        with _connect_users() as conn:
             conn.execute(
                 "INSERT INTO users (username, name, role, password_hash, active, "
                 "must_change, created_at, city, employee_id, designation) "
@@ -758,7 +772,7 @@ def create_user(username, name, role, password_hash, must_change=True,
 def get_user(username):
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         row = conn.execute(
             "SELECT * FROM users WHERE username = ?", (str(username).lower(),)
         ).fetchone()
@@ -769,7 +783,7 @@ def get_user(username):
 def list_users():
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         rows = conn.execute(
             "SELECT username, name, role, active, must_change, created_at, "
             "city, employee_id, designation "
@@ -782,7 +796,7 @@ def list_users():
 def set_password(username, password_hash, must_change):
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         conn.execute(
             "UPDATE users SET password_hash = ?, must_change = ? WHERE username = ?",
             (password_hash, int(must_change), username.lower()),
@@ -792,7 +806,7 @@ def set_password(username, password_hash, must_change):
 def set_active(username, active):
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         conn.execute(
             "UPDATE users SET active = ? WHERE username = ?",
             (int(active), username.lower()),
@@ -802,7 +816,7 @@ def set_active(username, active):
 def set_role(username, role):
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         conn.execute(
             "UPDATE users SET role = ? WHERE username = ?", (role, username.lower())
         )
@@ -811,7 +825,7 @@ def set_role(username, role):
 def delete_user(username):
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         conn.execute("DELETE FROM users WHERE username = ?", (username.lower(),))
 
 
@@ -1048,7 +1062,7 @@ def restore_case(case_key):
 def update_profile(username, city, employee_id, designation):
     _ensure_users_table()
 
-    with _connect() as conn:
+    with _connect_users() as conn:
         conn.execute(
             "UPDATE users SET city = ?, employee_id = ?, designation = ? WHERE username = ?",
             (city, employee_id, designation, username.lower()),
