@@ -3,6 +3,16 @@ import math
 import os
 import time
 
+# Every datetime.now() in this app (db.py, pages, components, ...) uses the
+# server's own system clock. Locally that's already IST, but Streamlit
+# Cloud's servers run on UTC, which made every timestamp in the app look
+# ~5.5 hours behind. Fixing the process's timezone here, once, at the very
+# top of the entry-point script, makes every datetime.now() call anywhere
+# in the app return correct IST time -- no need to touch each file.
+os.environ["TZ"] = "Asia/Kolkata"
+if hasattr(time, "tzset"):
+    time.tzset()
+
 # Keys and settings can be kept in a ".env" file next to app.py (one "NAME=value" per line)
 # instead of exporting them in the terminal every time. Safe if the file is missing.
 try:
