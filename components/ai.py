@@ -242,6 +242,15 @@ def _prompt(parts):
         'needs repair) or "severe" (large, structural or safety related)\n'
         '  "note": one short sentence about the damage or the photo problem, else "". It must describe '
         'only what is visible on the part you named in "part" (or on "damage_on"), never another area\n'
+        '  "looks_ai_generated": true ONLY if the picture itself looks like it was artificially '
+        'generated or heavily synthetic-looking, rather than an ordinary camera photograph -- for '
+        'example an unnatural/plastic-looking surface or texture, impossible or inconsistent '
+        'reflections, lighting or shadows, warped or repeating background detail, or a number plate/'
+        'text that looks rendered rather than printed. This is a rough visual impression only, not a '
+        'certainty -- when in doubt, answer false. An ordinary photo that is merely blurry, badly lit, '
+        'low resolution or compressed is NOT "looks_ai_generated".\n'
+        '  "realism_note": only if looks_ai_generated is true: one short sentence naming what about '
+        'the image looks unreal, else ""\n'
         '  "part_issues": a list of every DISTINCT part in the photo that looks MISSING, BROKEN or '
         'DISASSEMBLED - look at the whole picture, not only the part named in "part" above, and list '
         'more than one if you see more than one (for example an engine bay with no battery AND a loose '
@@ -525,6 +534,11 @@ def _clean(raw, parts):
         "odometer": odometer if odometer > 0 else 0,
         "note": str(raw.get("note") or "")[:200],
         "part_issues": part_issues,
+        # low-confidence visual hint only, never a verdict -- see realism_alerts() in
+        # pages/vehicle_workspace.py, which shows this to the executive as "please look
+        # yourself", not as a pass/fail result
+        "looks_ai_generated": bool(raw.get("looks_ai_generated")),
+        "realism_note": str(raw.get("realism_note") or "")[:200] if raw.get("looks_ai_generated") else "",
         # which of plate_text/odometer the AI itself flagged as a best-guess, not fully
         # confident, reading (dirt, glare, angle, blur, partly obscured digit) -- the model
         # answers with "odometer_km" (matching the prompt's own field name), renamed here to
@@ -594,6 +608,8 @@ def analyze_photo(image_bytes, parts, name=""):
     chosen["severity"] = max((first["severity"], second["severity"]),
                              key=lambda s: ("", "minor", "moderate", "severe").index(s))
     chosen["note"] = chosen["note"] or first["note"] or second["note"]
+    chosen["looks_ai_generated"] = first["looks_ai_generated"] or second["looks_ai_generated"]
+    chosen["realism_note"] = chosen["realism_note"] or first["realism_note"] or second["realism_note"]
     # every distinct missing/broken/disassembled part either look noticed, not just one look's list
     merged_issues = {}
     for issue in first["part_issues"] + second["part_issues"]:

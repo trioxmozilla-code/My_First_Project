@@ -37,6 +37,11 @@ except ImportError:
     vahan = None
 
 try:
+    import imagehash  # perceptual hashing, used for duplicate-photo detection
+except ImportError:
+    imagehash = None
+
+try:
     import pymupdf  # PDF viewer / page tools (pip install PyMuPDF)
     HAS_PDF = True
 except ImportError:  # the app still works, PDFs just become plain downloads
@@ -241,6 +246,59 @@ def make_thumbnail(image):
     thumb = image.convert("RGB").copy()
     thumb.thumbnail((300, 225))
     return ImageOps.pad(thumb, (300, 225), color="#f1f5f9")
+
+
+# EXIF tag numbers for the few fields we care about (avoids depending on
+# PIL.ExifTags.TAGS, which is a reverse lookup keyed by these same numbers).
+_EXIF_DATETIME_ORIGINAL = 36867   # when the shutter was pressed
+_EXIF_DATETIME          = 306    # file's own "last modified" tag
+_EXIF_SOFTWARE          = 305    # editing/export tool, if any
+
+
+def extract_photo_exif(raw_bytes):
+    """Read capture time + editing-software hints from a photo's RAW upload
+    bytes, before image_to_bytes() re-encodes (and strips EXIF from) it.
+
+    Returns a JSON string like '{"captured_at": "2026-12-30T10:15:00",
+    "software": "Adobe Photoshop 25.0"}', or None if the photo carries no
+    EXIF at all (plain screenshots, WhatsApp-recompressed photos, PNGs...).
+    A photo with no EXIF is never treated as suspicious on its own -- it's
+    just excluded from the checks that need a timestamp or software tag.
+    """
+    try:
+        exif = Image.open(io.BytesIO(raw_bytes)).getexif()
+    except Exception:
+        return None
+
+    if not exif:
+        return None
+
+    # DateTimeOriginal lives in the "Exif" sub-IFD, not the main (0th) one that
+    # getexif() reads by default -- it has to be fetched separately.
+    try:
+        from PIL import ExifTags
+        exif_sub_ifd = exif.get_ifd(ExifTags.IFD.Exif)
+    except Exception:
+        exif_sub_ifd = {}
+
+    raw_dt = exif_sub_ifd.get(_EXIF_DATETIME_ORIGINAL) or exif.get(_EXIF_DATETIME)
+    captured_at = None
+    if raw_dt:
+        try:
+            # EXIF datetimes look like "2026:12:30 10:15:00".
+            captured_at = datetime.strptime(
+                str(raw_dt).strip(), "%Y:%m:%d %H:%M:%S"
+            ).isoformat()
+        except ValueError:
+            captured_at = None
+
+    software = exif.get(_EXIF_SOFTWARE)
+    software = str(software).strip() if software else None
+
+    if not captured_at and not software:
+        return None
+
+    return json.dumps({"captured_at": captured_at, "software": software})
 
 
 def ensure_image_fields(doc):
@@ -1776,6 +1834,195 @@ def show_plate_alerts():
                       on_click=dismiss_alert, args=(text,))
 
 
+# =========================================================
+# PHOTO FORENSICS (duplicate / timestamp / editing-signs / AI-realism hint)
+# =========================================================
+# These four checks all work the same way as the number-plate check above:
+# they look only at this vehicle's own photo_items + ai_results, return
+# [(level, text)], and are shown with the same dismissible notice card
+# (show_closable), so the executive sees and clears them exactly like the
+# plate/parts warnings. None of this is shown anywhere in the client-facing
+# report -- it is strictly an internal, best-effort pointer for the
+# executive to look closer, never a verdict.
+
+TIMESTAMP_GAP_MINUTES = 5
+_EDITING_TOOL_HINTS = (
+    "photoshop", "gimp", "lightroom", "snapseed", "picsart",
+    "affinity photo", "pixelmator", "facetune", "canva",
+)
+
+
+def _photo_exif(photo):
+    raw = photo.get("exif_json")
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+
+
+def _photo_phash(photo):
+    """Perceptual hash of a photo, cached per photo id for the life of the
+    session (recomputing on every rerun would be wasted work)."""
+    if imagehash is None:
+        return None
+
+    cache = st.session_state.setdefault("photo_hashes", {})
+
+    if photo["id"] not in cache:
+        try:
+            image = Image.open(io.BytesIO(photo["image_bytes"]))
+            cache[photo["id"]] = imagehash.phash(image)
+        except Exception:
+            cache[photo["id"]] = None
+
+    return cache[photo["id"]]
+
+
+def duplicate_alerts():
+    """[(level, text)] - photos within THIS vehicle's own set that look like
+    the same image uploaded twice (or a near-identical re-save/re-crop).
+    Never compares across different vehicles/cases."""
+    photos = st.session_state.photo_items
+
+    if imagehash is None or len(photos) < 2:
+        return []
+
+    pairs = []
+    hashes = [(i + 1, _photo_phash(p)) for i, p in enumerate(photos)]
+
+    for idx, (num_a, hash_a) in enumerate(hashes):
+        if hash_a is None:
+            continue
+        for num_b, hash_b in hashes[idx + 1:]:
+            if hash_b is None:
+                continue
+            if (hash_a - hash_b) <= 4:   # out of 64 bits; near-identical images
+                pairs.append((num_a, num_b))
+
+    if not pairs:
+        return []
+
+    lines = [f"- Photo #{a} and photo #{b} look like the same picture." for a, b in pairs]
+    text = ("These photos may have been uploaded more than once, or one is a resave/"
+            "recrop of the other:\n" + "\n".join(lines))
+
+    return [("warning", text)]
+
+
+def timestamp_alerts():
+    """[(level, text)] - flags when this vehicle's photos were not all taken
+    within a tight window of each other, which can mean photos from a
+    different inspection / vehicle got mixed into this one. Photos with no
+    capture time at all are simply skipped, never flagged on their own."""
+    photos = st.session_state.photo_items
+    stamped = []
+
+    for number, photo in enumerate(photos, 1):
+        raw = _photo_exif(photo).get("captured_at")
+        if not raw:
+            continue
+        try:
+            stamped.append((number, datetime.fromisoformat(raw)))
+        except ValueError:
+            continue
+
+    if len(stamped) < 2:
+        return []
+
+    earliest = min(stamped, key=lambda item: item[1])
+    latest = max(stamped, key=lambda item: item[1])
+    gap = latest[1] - earliest[1]
+
+    if gap.total_seconds() <= TIMESTAMP_GAP_MINUTES * 60:
+        return []
+
+    gap_minutes = int(gap.total_seconds() // 60)
+    text = (
+        f"Photo #{earliest[0]} was taken at {earliest[1].strftime('%d %b, %I:%M %p')} and "
+        f"photo #{latest[0]} at {latest[1].strftime('%d %b, %I:%M %p')} -- a gap of about "
+        f"{gap_minutes} minutes (more than the {TIMESTAMP_GAP_MINUTES}-minute limit). "
+        "This can mean photos from a different vehicle or a different visit were mixed in here. "
+        "Please check that every photo in this case is of the same vehicle, from the same visit."
+    )
+
+    return [("error", text)]
+
+
+def editing_signs_alerts():
+    """[(level, text)] - photos whose own camera/phone recorded an editing
+    app's name against them (e.g. "Adobe Photoshop"). This is only a
+    possible sign, never proof -- most phones write their own camera app's
+    name here too, so it is shown as a warning, not an error."""
+    photos = st.session_state.photo_items
+    hits = []
+
+    for number, photo in enumerate(photos, 1):
+        software = (_photo_exif(photo).get("software") or "").strip()
+        if not software:
+            continue
+        if any(hint in software.lower() for hint in _EDITING_TOOL_HINTS):
+            hits.append((number, software))
+
+    if not hits:
+        return []
+
+    lines = [f"- Photo #{number}: recorded as edited with **{tool}**." for number, tool in hits]
+    text = ("Possible signs of editing (not proof -- please look closely at these photos):\n"
+            + "\n".join(lines))
+
+    return [("warning", text)]
+
+
+def realism_alerts():
+    """[(level, text)] - photos the AI thinks may not be a real, unedited
+    photograph (could be AI-generated, or a photo of a screen/printout).
+    This is a low-confidence visual hint from the same AI call already made
+    for each photo, never a definitive detector, and is skipped entirely
+    until every photo has been checked (same guard as the plate check)."""
+    ss = st.session_state
+    results = ss.get("ai_results", {})
+    seen = [results[p["id"]] for p in ss.photo_items if p["id"] in results]
+
+    if ai.provider() == "mock" or not ss.photo_items or len(seen) < len(ss.photo_items):
+        return []
+
+    hits = []
+    for number, photo in enumerate(ss.photo_items, 1):
+        result = results.get(photo["id"]) or {}
+        if result.get("looks_ai_generated"):
+            hits.append((number, result.get("realism_note") or ""))
+
+    if not hits:
+        return []
+
+    lines = [f"- Photo #{number} does not look like a real, unedited photograph."
+             + (f" {note}" if note else "")
+             for number, note in hits]
+    text = ("The AI's best guess only -- please look at these yourself before deciding "
+            "anything:\n" + "\n".join(lines))
+
+    return [("warning", text)]
+
+
+def show_forensics_alerts():
+    """Duplicate / timestamp-mismatch / editing-signs / AI-realism alerts, each
+    shown the same dismissible way as the number-plate alert. Every check is
+    independent: dismissing one leaves the others up, and each comes back on
+    its own if the text it would show changes (new/removed photos, etc.)."""
+    checks = (
+        ("dup", duplicate_alerts, "Possible duplicate photos"),
+        ("timestamp", timestamp_alerts, "Photo timestamps don't match"),
+        ("editing", editing_signs_alerts, "Possible editing signs"),
+        ("realism", realism_alerts, "Photo may not be a real photograph"),
+    )
+
+    for key, fn, title in checks:
+        for alert_number, (level, text) in enumerate(fn()):
+            show_closable(f"{key}_{alert_number}", level, title, text)
+
+
 def show_insights():
     """The AI Insights card: condition index, what was found, and a suggested next step."""
     ss = st.session_state
@@ -2817,6 +3064,8 @@ with st.container(key="ws_root"):
                                 continue
 
                             try:
+                                exif_json = extract_photo_exif(image_bytes)
+
                                 image = ImageOps.exif_transpose(
                                     Image.open(io.BytesIO(image_bytes))
                                 ).convert("RGB")
@@ -2827,7 +3076,8 @@ with st.container(key="ws_root"):
                                     "image_bytes": image_to_bytes(image),
                                     "original_bytes": image_to_bytes(image),
                                     "thumb": make_thumbnail(image),
-                                    "tag": "Select Part"
+                                    "tag": "Select Part",
+                                    "exif_json": exif_json,
                                 })
 
                                 existing_ids.add(photo_id)
@@ -3204,6 +3454,7 @@ with st.container(key="ws_root"):
 
             show_plate_alerts()
             show_parts_alert()
+            show_forensics_alerts()
 
             _rem = st.session_state.pop("ai_remarks_report", None)
 

@@ -287,6 +287,7 @@ def _ensure_schema():
                 image_bytes    BLOB,
                 original_bytes BLOB,
                 position       INTEGER,
+                exif_json      TEXT,
                 PRIMARY KEY (case_key, photo_id)
             );
 
@@ -320,6 +321,18 @@ def _ensure_schema():
             );
             """
         )
+
+        # Older databases already have a "photos" table from before the
+        # exif_json column existed -- CREATE TABLE IF NOT EXISTS above is a
+        # no-op for them, so add the column by hand when it's missing. New
+        # rows get it from the moment a photo is uploaded; older rows simply
+        # have it NULL, which every check below already treats as "no EXIF
+        # available, don't flag anything for this photo."
+        existing_photo_cols = [
+            row[1] for row in conn.execute("PRAGMA table_info(photos)").fetchall()
+        ]
+        if "exif_json" not in existing_photo_cols:
+            conn.execute("ALTER TABLE photos ADD COLUMN exif_json TEXT")
 
     _ready = True
 
@@ -455,6 +468,7 @@ def load_case(case_key):
                 "tag": r["tag"],
                 "image_bytes": r["image_bytes"],
                 "original_bytes": r["original_bytes"],
+                "exif_json": r["exif_json"],
             }
             for r in photos
         ],
@@ -481,7 +495,7 @@ def _replace_media(conn, case_key, photos, videos, documents):
     conn.execute("DELETE FROM documents WHERE case_key = ?", (case_key,))
 
     conn.executemany(
-        "INSERT INTO photos VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO photos VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 case_key,
@@ -491,6 +505,7 @@ def _replace_media(conn, case_key, photos, videos, documents):
                 p["image_bytes"],
                 p.get("original_bytes", p["image_bytes"]),
                 i,
+                p.get("exif_json"),
             )
             for i, p in enumerate(photos)
         ],

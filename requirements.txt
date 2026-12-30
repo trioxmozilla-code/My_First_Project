@@ -7,3 +7,4 @@ langchain-openai>=1.0
 langgraph>=1.0
 python-dotenv>=1.0.0
 libsql-experimental>=0.0.55
+ImageHash>=4.3.1
