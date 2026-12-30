@@ -304,6 +304,7 @@ def render_password_form(forced):
                 auth.change_password(user["username"], new)
                 st.session_state["auth_user"] = db.get_user(user["username"])
                 st.query_params["t"] = auth.make_token(user["username"])
+                _cached_account.clear()
                 st.success("Password saved.")
                 if forced:
                     st.rerun()
@@ -319,8 +320,16 @@ if "auth_user" not in st.session_state:
     render_login()
     st.stop()
 
-# refresh the account every run: a deactivated user is signed out at once
-_account = db.get_user(st.session_state["auth_user"]["username"])
+@st.cache_data(ttl=20, show_spinner=False)
+def _cached_account(username):
+    return db.get_user(username)
+
+
+# refresh the account every run: a deactivated user is signed out within
+# ~20s (was "at once", but with login accounts now in Turso, re-checking
+# this on literally every click/rerun meant a network round-trip before
+# anything else on the page could happen -- this cache is what fixes that).
+_account = _cached_account(st.session_state["auth_user"]["username"])
 
 if not _account or not _account["active"]:
     sign_out()
@@ -2868,6 +2877,7 @@ elif selected_page == "Control Panel" and current_user()[1] == "Admin":
                 st.error(problem)
             else:
                 db.set_password(target["username"], auth.hash_password(temp), must_change=True)
+                _cached_account.clear()
                 st.success(f"New one-time password for {target['name']}: **{temp}** (shown only now)")
 
         st.subheader("Role")
@@ -2881,6 +2891,7 @@ elif selected_page == "Control Panel" and current_user()[1] == "Admin":
                 st.error("You cannot remove the last Admin, or your own Admin role.")
             else:
                 db.set_role(target["username"], new_r)
+                _cached_account.clear()
                 st.rerun()
 
         st.subheader("Account")
@@ -2892,9 +2903,11 @@ elif selected_page == "Control Panel" and current_user()[1] == "Admin":
             elif target["active"]:
                 if st.button("Switch off account", key="cp_off", width="stretch"):
                     db.set_active(target["username"], False)
+                    _cached_account.clear()
                     st.rerun()
             elif st.button("Switch on account", key="cp_on", width="stretch"):
                 db.set_active(target["username"], True)
+                _cached_account.clear()
                 st.rerun()
 
         with a2:
@@ -2908,6 +2921,7 @@ elif selected_page == "Control Panel" and current_user()[1] == "Admin":
                 )
                 if st.button("Delete user", key="cp_del", width="stretch", disabled=not sure):
                     db.delete_user(target["username"])
+                    _cached_account.clear()
                     st.rerun()
         st.caption("Tip: Switch off keeps the history and can be undone. Delete cannot be undone.")
 
