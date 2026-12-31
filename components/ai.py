@@ -26,6 +26,7 @@ import tempfile
 import difflib
 import operator
 import re
+from datetime import datetime
 from typing import Annotated, TypedDict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -242,6 +243,22 @@ def _prompt(parts):
         'needs repair) or "severe" (large, structural or safety related)\n'
         '  "note": one short sentence about the damage or the photo problem, else "". It must describe '
         'only what is visible on the part you named in "part" (or on "damage_on"), never another area\n'
+        '  "vehicle_color": the primary visible body color of the vehicle in THIS photo, as one or '
+        'two common words (e.g. "white", "red", "silver", "dark blue"), or "unknown" if this photo '
+        'does not show enough of the vehicle\'s own exterior to tell (an interior shot, a close-up of '
+        'one part, a document, an odometer close-up, etc.)\n'
+        '  "vehicle_body_type": the vehicle\'s general body type/category as seen in THIS photo -- one '
+        'of "hatchback", "sedan", "suv", "van", "pickup_truck", "truck", "bus", "two_wheeler", '
+        '"three_wheeler", "ambulance", "other", or "unknown" if this photo does not show enough of the '
+        'vehicle to tell\n'
+        '  "printed_timestamp": some phone "timestamp camera" apps burn a date/time (and often a '
+        'location) directly onto the photo itself, as visible overlay text -- this is different from '
+        'the photo\'s own hidden EXIF data. If you can see such a printed date/time stamped on this '
+        'photo, read it and answer with exactly this format: "YYYY-MM-DD HH:MM:SS" (24-hour clock, '
+        'your best conversion of whatever format it was printed in). Answer "" if there is no such '
+        'overlay on the photo, or you cannot read it with reasonable confidence. Never use a clock, '
+        'calendar, or dashboard display that merely happens to be visible IN the scene for this -- '
+        'only an overlay printed on top of the photo itself.\n'
         '  "looks_ai_generated": true ONLY if the picture itself looks like it was artificially '
         'generated or heavily synthetic-looking, rather than an ordinary camera photograph -- for '
         'example an unnatural/plastic-looking surface or texture, impossible or inconsistent '
@@ -539,6 +556,16 @@ def _clean(raw, parts):
         # yourself", not as a pass/fail result
         "looks_ai_generated": bool(raw.get("looks_ai_generated")),
         "realism_note": str(raw.get("realism_note") or "")[:200] if raw.get("looks_ai_generated") else "",
+        # a date/time the AI read off a visible on-photo overlay (a "timestamp camera" style
+        # watermark), used by timestamp_alerts() in pages/vehicle_workspace.py for photos whose
+        # real EXIF data has none -- "" if the AI saw no such overlay or could not read it
+        "printed_captured_at": _parse_printed_timestamp(raw.get("printed_timestamp")),
+        # used by vehicle_mismatch_alerts() in pages/vehicle_workspace.py to catch photos of a
+        # DIFFERENT vehicle mixed into the same case -- "unknown" (never "") when the photo
+        # doesn't show enough of the vehicle's own exterior to judge, so it's simply excluded
+        # from that comparison rather than counted as a mismatch
+        "vehicle_color": str(raw.get("vehicle_color") or "unknown").strip().lower()[:30],
+        "vehicle_body_type": str(raw.get("vehicle_body_type") or "unknown").strip().lower()[:30],
         # which of plate_text/odometer the AI itself flagged as a best-guess, not fully
         # confident, reading (dirt, glare, angle, blur, partly obscured digit) -- the model
         # answers with "odometer_km" (matching the prompt's own field name), renamed here to
@@ -553,6 +580,25 @@ def _score(value):
         return max(0.0, min(1.0, float(value)))
     except (TypeError, ValueError):
         return 0.0
+
+
+def _parse_printed_timestamp(value):
+    """The prompt asks the AI for "YYYY-MM-DD HH:MM:SS" exactly, but models don't always
+    follow a format perfectly -- try that first, then a couple of close variants, before
+    giving up. Returns an ISO datetime string, or "" if there's nothing usable."""
+    text = str(value or "").strip()
+
+    if not text:
+        return ""
+
+    for pattern in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y/%m/%d %H:%M:%S",
+                    "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(text, pattern).isoformat()
+        except ValueError:
+            continue
+
+    return ""
 
 
 def best_profile(photos, results, min_score=0.7):
@@ -610,6 +656,12 @@ def analyze_photo(image_bytes, parts, name=""):
     chosen["note"] = chosen["note"] or first["note"] or second["note"]
     chosen["looks_ai_generated"] = first["looks_ai_generated"] or second["looks_ai_generated"]
     chosen["realism_note"] = chosen["realism_note"] or first["realism_note"] or second["realism_note"]
+    chosen["printed_captured_at"] = (
+        chosen["printed_captured_at"] or first["printed_captured_at"] or second["printed_captured_at"]
+    )
+    for field in ("vehicle_color", "vehicle_body_type"):
+        if chosen[field] == "unknown":
+            chosen[field] = first[field] if first[field] != "unknown" else second[field]
     # every distinct missing/broken/disassembled part either look noticed, not just one look's list
     merged_issues = {}
     for issue in first["part_issues"] + second["part_issues"]:

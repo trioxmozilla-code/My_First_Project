@@ -1914,17 +1914,36 @@ def duplicate_alerts():
 def timestamp_alerts():
     """[(level, text)] - flags when this vehicle's photos were not all taken
     within a tight window of each other, which can mean photos from a
-    different inspection / vehicle got mixed into this one. Photos with no
-    capture time at all are simply skipped, never flagged on their own."""
-    photos = st.session_state.photo_items
+    different inspection / vehicle got mixed into this one.
+
+    Two sources of a photo's capture time are used, in order of trust:
+    1. Real EXIF data written by the camera/phone itself (works for almost
+       every ordinary photo, never needs the AI).
+    2. Failing that, a date/time the AI can read that is PRINTED on the photo
+       itself, as an overlay -- the trick some "timestamp camera" apps use
+       instead of writing real EXIF. This needs that one photo's own AI
+       analysis to be done (not the whole set, just that photo), and is
+       skipped entirely in mock mode since there is nothing real to read.
+
+    A photo with neither is simply left out -- never flagged on its own."""
+    ss = st.session_state
+    photos = ss.photo_items
+    results = ss.get("ai_results", {}) if ai.provider() != "mock" else {}
     stamped = []
 
     for number, photo in enumerate(photos, 1):
         raw = _photo_exif(photo).get("captured_at")
+        source = "camera's own timestamp"
+
+        if not raw:
+            raw = (results.get(photo["id"]) or {}).get("printed_captured_at")
+            source = "date/time printed on the photo"
+
         if not raw:
             continue
+
         try:
-            stamped.append((number, datetime.fromisoformat(raw)))
+            stamped.append((number, datetime.fromisoformat(raw), source))
         except ValueError:
             continue
 
@@ -1940,9 +1959,9 @@ def timestamp_alerts():
 
     gap_minutes = int(gap.total_seconds() // 60)
     text = (
-        f"Photo #{earliest[0]} was taken at {earliest[1].strftime('%d %b, %I:%M %p')} and "
-        f"photo #{latest[0]} at {latest[1].strftime('%d %b, %I:%M %p')} -- a gap of about "
-        f"{gap_minutes} minutes (more than the {TIMESTAMP_GAP_MINUTES}-minute limit). "
+        f"Photo #{earliest[0]} ({earliest[2]}) was taken at {earliest[1].strftime('%d %b, %I:%M %p')} "
+        f"and photo #{latest[0]} ({latest[2]}) at {latest[1].strftime('%d %b, %I:%M %p')} -- a gap of "
+        f"about {gap_minutes} minutes (more than the {TIMESTAMP_GAP_MINUTES}-minute limit). "
         "This can mean photos from a different vehicle or a different visit were mixed in here. "
         "Please check that every photo in this case is of the same vehicle, from the same visit."
     )
@@ -2006,6 +2025,76 @@ def realism_alerts():
     return [("warning", text)]
 
 
+def vehicle_mismatch_alerts():
+    """[(level, text)] - catches photos of a DIFFERENT vehicle mixed into this
+    one case, using what the AI already sees in every photo: the vehicle's
+    own color and body type (sedan/SUV/van/ambulance/...). Two kinds of
+    mismatch are checked:
+    1. The photos disagree with EACH OTHER (e.g. one photo shows a red SUV,
+       another a white van) -- catches it even with no plate visible anywhere.
+    2. A photo's body type plainly conflicts with this case's own "Vehicle
+       Type" (e.g. this case is logged as a Car, but a photo looks like a bus
+       or an ambulance).
+    Only runs once every photo has been checked, same as the plate check --
+    a half-finished analysis isn't enough to tell a real mismatch from the
+    AI simply not having looked at every photo yet."""
+    ss = st.session_state
+    results = ss.get("ai_results", {})
+    seen = [results[p["id"]] for p in ss.photo_items if p["id"] in results]
+
+    if ai.provider() == "mock" or not ss.photo_items or len(seen) < len(ss.photo_items):
+        return []
+
+    colors, body_types = [], []
+    for number, photo in enumerate(ss.photo_items, 1):
+        result = results.get(photo["id"]) or {}
+        if result.get("vehicle_color", "unknown") != "unknown":
+            colors.append((number, result["vehicle_color"]))
+        if result.get("vehicle_body_type", "unknown") != "unknown":
+            body_types.append((number, result["vehicle_body_type"]))
+
+    lines = []
+
+    if len({c for _, c in colors}) > 1:
+        lines.append("Body color looks different from photo to photo: " + ", ".join(
+            f"photo #{number} looks {color}" for number, color in colors
+        ) + ".")
+
+    def _article(word):
+        return "an" if word[:1].lower() in "aeiou" else "a"
+
+    if len({b for _, b in body_types}) > 1:
+        lines.append("Vehicle type looks different from photo to photo: " + ", ".join(
+            f"photo #{number} looks like {_article(body)} {body.replace('_', ' ')}"
+            for number, body in body_types
+        ) + ".")
+
+    # loose check against this case's own logged vehicle type -- only when it clearly
+    # conflicts (a Car case shouldn't contain a bus/truck/ambulance/two-wheeler photo),
+    # never fussy about a close call like sedan vs. hatchback
+    _CASE_TYPE_CONFLICTS = {
+        "car": {"bus", "truck", "two_wheeler", "three_wheeler", "ambulance"},
+        "bike": {"bus", "truck", "van", "sedan", "suv", "hatchback", "ambulance"},
+    }
+    conflicting = _CASE_TYPE_CONFLICTS.get(str(vehicle_type).strip().lower(), set())
+    off_case = [(n, b) for n, b in body_types if b in conflicting]
+
+    if off_case:
+        lines.append(
+            f"This case is logged as a {vehicle_type}, but "
+            + ", ".join(f"photo #{n} looks like {_article(b)} {b.replace('_', ' ')}" for n, b in off_case)
+            + " -- doesn't match."
+        )
+
+    if not lines:
+        return []
+
+    text = ("These photos may not all be of the same vehicle:\n"
+            + "\n".join(f"- {line}" for line in lines))
+
+    return [("warning", text)]
+
+
 def show_forensics_alerts():
     """Duplicate / timestamp-mismatch / editing-signs / AI-realism alerts, each
     shown the same dismissible way as the number-plate alert. Every check is
@@ -2014,6 +2103,7 @@ def show_forensics_alerts():
     checks = (
         ("dup", duplicate_alerts, "Possible duplicate photos"),
         ("timestamp", timestamp_alerts, "Photo timestamps don't match"),
+        ("vehicle_mismatch", vehicle_mismatch_alerts, "Photos may be of different vehicles"),
         ("editing", editing_signs_alerts, "Possible editing signs"),
         ("realism", realism_alerts, "Photo may not be a real photograph"),
     )
